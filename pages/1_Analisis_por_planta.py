@@ -3,13 +3,7 @@ import pandas as pd
 import plotly.express as px
 
 from modules.github_storage import github_download_file
-from modules.mrp_reader import (
-    leer_mrp,
-    resumen_planta,
-    CENTROS
-)
-
-from io import BytesIO
+from modules.mrp_reader import leer_mrp, resumen_planta
 
 
 # =====================================================
@@ -82,10 +76,10 @@ st.markdown("""
     margin-bottom: 14px;
 }
 
-.plant-label {
-    font-size: 17px;
-    font-weight: 750;
-    margin-bottom: 10px;
+div.stButton > button {
+    min-height: 45px;
+    border-radius: 8px;
+    font-weight: 700;
 }
 
 </style>
@@ -116,67 +110,50 @@ cobertura y situación de las materias primas de cada planta.
 if "planta_seleccionada" not in st.session_state:
     st.session_state.planta_seleccionada = "Río Loa"
 
-
 col1, col2, col3 = st.columns(3, gap="medium")
 
 with col1:
-    if st.button(
-        "RÍO LOA",
-        key="seleccionar_rio",
-        use_container_width=True
-    ):
+    if st.button("RÍO LOA", key="seleccionar_rio",
+                 use_container_width=True):
         st.session_state.planta_seleccionada = "Río Loa"
 
 with col2:
-    if st.button(
-        "PRILLEX",
-        key="seleccionar_prillex",
-        use_container_width=True
-    ):
+    if st.button("PRILLEX", key="seleccionar_prillex",
+                 use_container_width=True):
         st.session_state.planta_seleccionada = "Prillex"
 
 with col3:
-    if st.button(
-        "PUNTA TEATINOS",
-        key="seleccionar_teatinos",
-        use_container_width=True
-    ):
+    if st.button("PUNTA TEATINOS", key="seleccionar_teatinos",
+                 use_container_width=True):
         st.session_state.planta_seleccionada = "Punta Teatinos"
 
 
 planta_nombre = st.session_state.planta_seleccionada
-
 config = PLANTAS[planta_nombre]
-
 centro = config["centro"]
-
 color_planta = config["color"]
 
-
-st.markdown(
-    f"""
-    <div style="
-        background:{color_planta};
-        color:white;
-        padding:13px 18px;
-        border-radius:9px;
-        font-size:19px;
-        font-weight:750;
-        margin-top:15px;
-        margin-bottom:20px;
-    ">
-        {planta_nombre.upper()}
-        <span style="font-size:13px;font-weight:400;">
-            | Centro {centro}
-        </span>
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+st.markdown(f"""
+<div style="
+    background:{color_planta};
+    color:white;
+    padding:13px 18px;
+    border-radius:9px;
+    font-size:19px;
+    font-weight:750;
+    margin-top:15px;
+    margin-bottom:20px;
+">
+    {planta_nombre.upper()}
+    <span style="font-size:13px;font-weight:400;">
+        | Centro {centro}
+    </span>
+</div>
+""", unsafe_allow_html=True)
 
 
 # =====================================================
-# 5. CARGA DE INFORMACIÓN
+# 5. CARGA DEL MRP
 # =====================================================
 
 @st.cache_data(ttl=60)
@@ -191,70 +168,109 @@ def cargar_mrp():
 
 
 try:
-
     datos = cargar_mrp()
 
 except Exception as e:
-
     st.error(f"Error al leer el archivo MRP: {e}")
     st.stop()
 
 
 if datos is None:
-
     st.warning(
-        "Todavía no hay un archivo MRP cargado en el repositorio. "
-        "Cuando se realice la primera carga desde Administración, "
-        "los indicadores aparecerán automáticamente."
+        "No se encontró el archivo MRP en GitHub. "
+        "Realiza la carga desde Administración."
     )
-
     st.stop()
 
 
 # =====================================================
-# 6. DATOS DE LA PLANTA
+# 6. FUNCIONES DE LECTURA DE COLUMNAS
+# =====================================================
+
+def normalizar_nombre_columna(nombre):
+
+    return " ".join(
+        str(nombre).replace("\n", " ").split()
+    ).strip().casefold()
+
+
+def buscar_columna(df, nombre):
+
+    buscado = normalizar_nombre_columna(nombre)
+
+    for columna in df.columns:
+
+        if normalizar_nombre_columna(columna) == buscado:
+            return columna
+
+    raise KeyError(
+        f"No se encontró la columna '{nombre}'. "
+        f"Columnas disponibles: {list(df.columns)}"
+    )
+
+
+def convertir_numero(serie):
+
+    return pd.to_numeric(
+        serie,
+        errors="coerce"
+    )
+
+
+# =====================================================
+# 7. FILTRAR INFORMACIÓN DE LA PLANTA
 # =====================================================
 
 ns = datos["NS"].copy()
 
+col_centro = buscar_columna(ns, "Centro")
+col_material = buscar_columna(ns, "Material")
+col_descripcion = buscar_columna(
+    ns, "Descripción del material"
+)
+col_um = buscar_columna(ns, "UM")
+col_stock = buscar_columna(ns, "Stock Actual")
+col_cobertura = buscar_columna(ns, "Cobertura [Días]")
+col_clasificacion = buscar_columna(ns, "NS Corregido")
+col_consumo = buscar_columna(ns, "Consumo X̅")
+
+ns[col_centro] = ns[col_centro].astype(str).str.strip()
+
 ns = ns[
-    ns["Centro"].astype(str).str.strip() == centro
+    ns[col_centro] == centro
 ].copy()
 
-
 if ns.empty:
-
     st.warning(
-        f"No se encontraron materias primas para el centro {centro}."
+        f"No se encontraron datos para el centro {centro}."
     )
-
     st.stop()
 
 
-resumen = resumen_planta(datos, centro)
+# =====================================================
+# 8. CONVERSIÓN DE DATOS NUMÉRICOS
+# =====================================================
+
+ns["_stock"] = convertir_numero(ns[col_stock])
+
+ns["_cobertura_dias"] = convertir_numero(
+    ns[col_cobertura]
+)
+
+ns["_consumo"] = convertir_numero(
+    ns[col_consumo]
+)
+
+ns["_clasificacion"] = (
+    ns[col_clasificacion]
+    .astype(str)
+    .str.strip()
+    .str.upper()
+)
 
 
 # =====================================================
-# 7. PREPARACIÓN DE COLUMNAS
-# =====================================================
-
-for columna in [
-    "Stock Actual",
-    "Riesgo MMPP",
-    "Consumo X̅",
-    "Cobertura [Días]"
-]:
-
-    if columna in ns.columns:
-
-        ns[columna] = pd.to_numeric(
-            ns[columna],
-            errors="coerce"
-        )
-
-
-# =====================================================
-# 8. INDICADORES PRINCIPALES
+# 9. INDICADORES GENERALES
 # =====================================================
 
 st.markdown(
@@ -262,10 +278,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-k1, k2, k3 = st.columns(3, gap="medium")
-
-
-nivel = resumen["nivel_servicio"]
+nivel = resumen_planta(datos, centro)["nivel_servicio"]
 
 nivel_texto = (
     f"{nivel:.1%}"
@@ -273,8 +286,15 @@ nivel_texto = (
     else "N/D"
 )
 
-with k1:
+cantidad_materiales = ns[col_material].nunique()
 
+cobertura_negativa = int(
+    (ns["_cobertura_dias"] < 0).sum()
+)
+
+k1, k2, k3 = st.columns(3, gap="medium")
+
+with k1:
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">Nivel de servicio</div>
@@ -282,42 +302,29 @@ with k1:
     </div>
     """, unsafe_allow_html=True)
 
-
 with k2:
-
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">Cantidad de materias primas</div>
-        <div class="kpi-value">
-            {resumen["cantidad_materiales"]}
-        </div>
+        <div class="kpi-value">{cantidad_materiales}</div>
     </div>
     """, unsafe_allow_html=True)
 
-
-cobertura = pd.to_numeric(
-    ns["Cobertura [Días]"],
-    errors="coerce"
-)
-
-stock_negativo = int((cobertura < 0).sum())
-
 with k3:
-
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">
             Materias primas con menos de 0 días
         </div>
-        <div class="kpi-value" style="color:#D64545;">
-            {stock_negativo}
+        <div class="kpi-value" style="color:#D62828;">
+            {cobertura_negativa}
         </div>
     </div>
     """, unsafe_allow_html=True)
 
 
 # =====================================================
-# 9. GRÁFICO CIRCULAR
+# 10. GRÁFICO CIRCULAR
 # =====================================================
 
 st.markdown(
@@ -325,91 +332,64 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-col_grafico, col_detalle = st.columns(
-    [1.2, 1],
-    gap="large"
-)
-
-clasificacion = (
-    ns["NS Corregido"]
-    .astype(str)
-    .str.strip()
-    .str.upper()
-)
-
 conteo = pd.Series({
-    "SB": int((clasificacion == "SB").sum()),
-    "EB": int((clasificacion == "EB").sum()),
-    "BB": int((clasificacion == "BB").sum())
+    "EB": int((ns["_clasificacion"] == "EB").sum()),
+    "BB": int((ns["_clasificacion"] == "BB").sum()),
+    "SB": int((ns["_clasificacion"] == "SB").sum())
 })
 
-with col_grafico:
+colores = {
+    "EB": "#299653",
+    "BB": "#D62828",
+    "SB": "#3478C9"
+}
 
-    grafico = px.pie(
-        names=conteo.index,
-        values=conteo.values,
-        hole=0.48,
-        color=conteo.index,
-        color_discrete_map={
-            "SB": "#299653",
-            "EB": "#E8BE32",
-            "BB": "#347CC5"
-        }
+datos_grafico = pd.DataFrame({
+    "Clasificación": conteo.index,
+    "Cantidad": conteo.values
+})
+
+grafico = px.pie(
+    datos_grafico,
+    names="Clasificación",
+    values="Cantidad",
+    hole=0.48,
+    color="Clasificación",
+    color_discrete_map=colores
+)
+
+grafico.update_traces(
+    textposition="inside",
+    textinfo="label+value+percent",
+    insidetextfont=dict(
+        color="white",
+        size=13
+    ),
+    marker=dict(
+        line=dict(
+            color="white",
+            width=2
+        )
     )
+)
 
-    grafico.update_traces(
-        textposition="inside",
-        textinfo="label+value+percent",
-        hole=0.48
-    )
+grafico.update_layout(
+    height=390,
+    showlegend=True,
+    legend_title_text="Clasificación",
+    margin=dict(t=15, b=15, l=15, r=15),
+    paper_bgcolor="rgba(0,0,0,0)",
+    plot_bgcolor="rgba(0,0,0,0)"
+)
 
-    grafico.update_layout(
-        showlegend=True,
-        margin=dict(t=15, b=15, l=15, r=15),
-        height=310,
-        legend_title_text="Clasificación"
-    )
-
-    st.plotly_chart(
-        grafico,
-        use_container_width=True
-    )
-
-
-with col_detalle:
-
-    st.markdown("**Detalle de clasificación**")
-
-    for categoria, valor, color in [
-        ("SB", conteo["SB"], "#299653"),
-        ("EB", conteo["EB"], "#E8BE32"),
-        ("BB", conteo["BB"], "#347CC5")
-    ]:
-
-        st.markdown(f"""
-        <div style="
-            background:white;
-            border-left:5px solid {color};
-            padding:16px;
-            border-radius:7px;
-            margin-bottom:12px;
-        ">
-            <span style="color:#718096;font-size:13px;">
-                Clasificación {categoria}
-            </span>
-            <div style="
-                color:#173B59;
-                font-size:23px;
-                font-weight:750;
-            ">
-                {valor} materias primas
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+st.plotly_chart(
+    grafico,
+    use_container_width=True
+)
 
 
 # =====================================================
-# 10. CINCO MATERIAS PRIMAS CON MENOR STOCK
+# 11. CINCO MATERIAS PRIMAS CON MENOR STOCK
 # =====================================================
 
 st.markdown(
@@ -418,49 +398,38 @@ st.markdown(
 )
 
 menor_stock = ns.dropna(
-    subset=["Stock Actual"]
+    subset=["_stock"]
 ).copy()
 
 menor_stock = menor_stock.sort_values(
-    "Stock Actual",
+    "_stock",
     ascending=True
+).drop_duplicates(
+    subset=[col_centro, col_material]
 ).head(5)
 
 if not menor_stock.empty:
 
-    tabla_menor = menor_stock[
-        [
-            "Material",
-            "Descripción del material",
-            "UM",
-            "Stock Actual",
-            "Cobertura [Días]"
-        ]
-    ].copy()
-
-    tabla_menor = tabla_menor.rename(
-        columns={
-            "Material": "Código",
-            "Descripción del material": "Materia prima",
-            "UM": "Unidad",
-            "Stock Actual": "Stock actual",
-            "Cobertura [Días]": "Cobertura (días)"
-        }
-    )
+    tabla = pd.DataFrame({
+        "Código": menor_stock[col_material],
+        "Materia prima": menor_stock[col_descripcion],
+        "Unidad": menor_stock[col_um],
+        "Stock actual": menor_stock["_stock"],
+        "Cobertura (días)": menor_stock["_cobertura_dias"]
+    })
 
     st.dataframe(
-        tabla_menor,
+        tabla,
         hide_index=True,
         use_container_width=True
     )
 
 else:
-
-    st.info("No hay datos de stock disponibles.")
+    st.info("No hay información de stock disponible.")
 
 
 # =====================================================
-# 11. CINCO MATERIAS CON MAYOR STOCK Y MENOR CONSUMO
+# 12. MAYOR STOCK Y MENOR CONSUMO
 # =====================================================
 
 st.markdown(
@@ -468,58 +437,44 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-mayor_stock_bajo_consumo = ns.dropna(
-    subset=["Stock Actual", "Consumo X̅"]
+mayor_stock = ns.dropna(
+    subset=["_stock", "_consumo"]
 ).copy()
 
-mayor_stock_bajo_consumo = mayor_stock_bajo_consumo[
-    mayor_stock_bajo_consumo["Stock Actual"] > 0
+mayor_stock = mayor_stock[
+    mayor_stock["_stock"] > 0
 ]
 
-mayor_stock_bajo_consumo = mayor_stock_bajo_consumo.sort_values(
-    ["Consumo X̅", "Stock Actual"],
+mayor_stock = mayor_stock.sort_values(
+    ["_consumo", "_stock"],
     ascending=[True, False]
+).drop_duplicates(
+    subset=[col_centro, col_material]
 ).head(5)
 
-if not mayor_stock_bajo_consumo.empty:
+if not mayor_stock.empty:
 
-    tabla_mayor = mayor_stock_bajo_consumo[
-        [
-            "Material",
-            "Descripción del material",
-            "UM",
-            "Stock Actual",
-            "Consumo X̅",
-            "Cobertura [Días]"
-        ]
-    ].copy()
-
-    tabla_mayor = tabla_mayor.rename(
-        columns={
-            "Material": "Código",
-            "Descripción del material": "Materia prima",
-            "UM": "Unidad",
-            "Stock Actual": "Stock actual",
-            "Consumo X̅": "Consumo promedio",
-            "Cobertura [Días]": "Cobertura (días)"
-        }
-    )
+    tabla = pd.DataFrame({
+        "Código": mayor_stock[col_material],
+        "Materia prima": mayor_stock[col_descripcion],
+        "Unidad": mayor_stock[col_um],
+        "Stock actual": mayor_stock["_stock"],
+        "Consumo promedio": mayor_stock["_consumo"],
+        "Cobertura (días)": mayor_stock["_cobertura_dias"]
+    })
 
     st.dataframe(
-        tabla_mayor,
+        tabla,
         hide_index=True,
         use_container_width=True
     )
 
 else:
-
-    st.info(
-        "No hay suficientes datos de stock y consumo."
-    )
+    st.info("No hay información suficiente de stock y consumo.")
 
 
 # =====================================================
-# 12. ALERTA DE COBERTURA MENOR A 10 DÍAS
+# 13. ALERTAS: COBERTURA MENOR A 10 DÍAS
 # =====================================================
 
 st.markdown(
@@ -528,15 +483,14 @@ st.markdown(
 )
 
 alertas = ns[
-    (ns["Cobertura [Días]"] < 10)
-    & (ns["Cobertura [Días]"].notna())
+    ns["_cobertura_dias"].notna()
+    & (ns["_cobertura_dias"] < 10)
 ].copy()
 
 alertas = alertas.sort_values(
-    "Cobertura [Días]",
+    "_cobertura_dias",
     ascending=True
 )
-
 
 if not alertas.empty:
 
@@ -549,30 +503,20 @@ if not alertas.empty:
         color:#991B1B;
         margin-bottom:15px;
     ">
-        <strong>⚠️ ALERTA DE STOCK</strong>
+        <strong>⚠️ ALERTA DE COBERTURA</strong>
         <br>
         Se encontraron {len(alertas)} materias primas
         con menos de 10 días de cobertura.
     </div>
     """, unsafe_allow_html=True)
 
-    tabla_alertas = alertas[
-        [
-            "Material",
-            "Descripción del material",
-            "Stock Actual",
-            "Cobertura [Días]"
-        ]
-    ].copy()
-
-    tabla_alertas = tabla_alertas.rename(
-        columns={
-            "Material": "Código",
-            "Descripción del material": "Materia prima",
-            "Stock Actual": "Stock actual",
-            "Cobertura [Días]": "Cobertura (días)"
-        }
-    )
+    tabla_alertas = pd.DataFrame({
+        "Código": alertas[col_material],
+        "Materia prima": alertas[col_descripcion],
+        "Unidad": alertas[col_um],
+        "Stock actual": alertas["_stock"],
+        "Cobertura (días)": alertas["_cobertura_dias"]
+    })
 
     st.dataframe(
         tabla_alertas,
@@ -588,13 +532,13 @@ else:
 
 
 # =====================================================
-# 13. FECHA DE ACTUALIZACIÓN
+# 14. FECHA DE ACTUALIZACIÓN
 # =====================================================
 
 st.divider()
 
 st.caption(
-    f"Planta: {planta_nombre} | Centro: {centro} | "
+    f"Planta: {planta_nombre} | "
+    f"Centro: {centro} | "
     f"Fecha MRP: {datos['fecha_actualizacion'] or 'No disponible'}"
 )
-
