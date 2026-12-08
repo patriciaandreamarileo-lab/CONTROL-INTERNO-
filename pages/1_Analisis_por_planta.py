@@ -426,27 +426,20 @@ else:
 
 
 
+
 # =====================================================
-# 11. INDICADORES GENERALES Y GRÁFICO
+# 11. INDICADORES GENERALES Y GRÁFICO ALINEADOS
 # =====================================================
 
-st.markdown(
-    '<div class="section-heading">Indicadores generales</div>',
-    unsafe_allow_html=True
-)
+# Cálculos de indicadores
 
-# Nivel de servicio: solo materias primas activas
 nivel_texto = (
     f"{nivel:.1%}"
     if nivel is not None
     else "N/D"
 )
 
-# Cantidad de materias primas activas y únicas
 cantidad_materiales = ns[col_material].nunique()
-
-# Cantidad de materias primas con menos de 10 días
-# Se consideran activas e inactivas del centro seleccionado.
 
 coberturas_kpi = convertir_numero(
     ns_todas[col_cobertura]
@@ -466,30 +459,45 @@ col_indicadores, col_grafico = st.columns(
 )
 
 
-# INDICADORES A LA DERECHA
+# =====================================================
+# IZQUIERDA: INDICADORES
+# =====================================================
 
 with col_indicadores:
 
+    st.markdown(
+        '<div class="section-heading" style="margin-top:0;">'
+        'Indicadores generales</div>',
+        unsafe_allow_html=True
+    )
+
+    # Tarjeta 1
+
     st.markdown(f"""
-    <div class="kpi-card" style="margin-bottom:14px;">
+    <div class="kpi-card"
+         style="height:130px; margin-bottom:14px;">
         <div class="kpi-label">Nivel de servicio</div>
         <div class="kpi-value">{nivel_texto}</div>
     </div>
     """, unsafe_allow_html=True)
 
+    # Tarjeta 2
+
     st.markdown(f"""
-    <div class="kpi-card" style="margin-bottom:14px;">
+    <div class="kpi-card"
+         style="height:130px; margin-bottom:14px;">
         <div class="kpi-label">
             Cantidad de materias primas
         </div>
-        <div class="kpi-value">
-            {cantidad_materiales}
-        </div>
+        <div class="kpi-value">{cantidad_materiales}</div>
     </div>
     """, unsafe_allow_html=True)
 
+    # Tarjeta 3
+
     st.markdown(f"""
-    <div class="kpi-card">
+    <div class="kpi-card"
+         style="height:130px;">
         <div class="kpi-label">
             Materias primas con menos de 10 días de cobertura
         </div>
@@ -500,7 +508,9 @@ with col_indicadores:
     """, unsafe_allow_html=True)
 
 
-# GRÁFICO A LA IZQUIERDA
+# =====================================================
+# DERECHA: GRÁFICO CIRCULAR
+# =====================================================
 
 with col_grafico:
 
@@ -557,14 +567,18 @@ with col_grafico:
     )
 
     grafico.update_layout(
-        height=370,
+        height=430,
         showlegend=True,
-        margin=dict(t=10, b=10, l=10, r=10)
+        legend_title_text="Clasificación",
+        margin=dict(t=5, b=5, l=5, r=5),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)"
     )
 
     st.plotly_chart(
         grafico,
-        use_container_width=True
+        use_container_width=True,
+        config={"displayModeBar": False}
     )
 
 # =====================================================
