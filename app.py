@@ -1,5 +1,12 @@
 import streamlit as st
 
+from modules.navegacion import ejecutar_navegacion
+
+
+# =====================================================
+# 1. CONFIGURACIÓN GENERAL
+# =====================================================
+
 st.set_page_config(
     page_title="Dashboard de Control Interno MMPP",
     page_icon="📊",
@@ -7,48 +14,22 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Navegación personalizada
-paginas = [
-    st.Page(
-        "pages/0_Inicio.py",
-        title="Inicio",
-        icon="🏠",
-        default=True
-    ),
-    st.Page(
-        "pages/1_Analisis_por_planta.py",
-        title="Análisis por planta",
-        icon="🏭"
-    ),
-    st.Page(
-        "pages/2_Consumo_promedio.py",
-        title="Consumo promedio",
-        icon="📊"
-    ),
-    st.Page(
-        "pages/3_Evolucion_de_precios.py",
-        title="Evolución de precios",
-        icon="📈"
-    ),
-    st.Page(
-        "pages/4_Administracion.py",
-        title="Administración",
-        icon="⚙️"
-    )
-]
 
-navegacion = st.navigation(paginas)
+# =====================================================
+# 2. ESTILOS GENERALES
+# =====================================================
 
-# Estilos globales
 st.markdown("""
 <style>
 
-/* Fondo general */
+/* FONDO GENERAL */
+
 .stApp {
     background-color: #F3F6FA;
 }
 
 /* PANEL LATERAL */
+
 [data-testid="stSidebar"] {
     background-color: #173B59;
 }
@@ -57,42 +38,43 @@ st.markdown("""
     background-color: #173B59;
 }
 
-/* Texto del panel lateral */
+/* TEXTOS DEL PANEL LATERAL */
+
 [data-testid="stSidebar"] * {
     color: #FFFFFF;
 }
 
-/* Opciones de navegación */
+/* OPCIONES DE NAVEGACIÓN */
+
 [data-testid="stSidebarNav"] a {
     color: #FFFFFF !important;
     border-radius: 7px;
     margin: 4px 8px;
 }
 
-/* Opción seleccionada */
+/* OPCIÓN SELECCIONADA */
+
 [data-testid="stSidebarNav"] a[aria-current="page"] {
     background-color: #28618A !important;
     color: #FFFFFF !important;
     font-weight: 700;
 }
 
-/* Hover */
+/* EFECTO AL PASAR EL CURSOR */
+
 [data-testid="stSidebarNav"] a:hover {
     background-color: #245B7C !important;
 }
 
-/* Botón de contraer menú */
-[data-testid="stSidebarCollapseButton"] {
-    color: white;
-}
+/* CONTENIDO PRINCIPAL */
 
-/* Contenido */
 .block-container {
-    padding-top: 2rem;
+    padding-top: 1.5rem;
     padding-bottom: 3rem;
 }
 
-/* Ocultar elementos innecesarios */
+/* OCULTAR PIE DE STREAMLIT */
+
 footer {
     visibility: hidden;
 }
@@ -100,4 +82,9 @@ footer {
 </style>
 """, unsafe_allow_html=True)
 
-navegacion.run()
+
+# =====================================================
+# 3. EJECUTAR NAVEGACIÓN
+# =====================================================
+
+ejecutar_navegacion()
