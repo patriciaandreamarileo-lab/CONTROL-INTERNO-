@@ -217,32 +217,116 @@ def convertir_numero(serie):
     )
 
 
+
 # =====================================================
 # 7. FILTRAR INFORMACIÓN DE LA PLANTA
 # =====================================================
 
 ns = datos["NS"].copy()
 
+
+def normalizar_nombre_columna(nombre):
+    return " ".join(
+        str(nombre).replace("\n", " ").split()
+    ).strip().casefold()
+
+
+def buscar_columna(df, nombre):
+
+    buscado = normalizar_nombre_columna(nombre)
+
+    for columna in df.columns:
+        if normalizar_nombre_columna(columna) == buscado:
+            return columna
+
+    raise KeyError(
+        f"No se encontró la columna {nombre}. "
+        f"Columnas disponibles: {list(df.columns)}"
+    )
+
+
+def convertir_numero(serie):
+    return pd.to_numeric(serie, errors="coerce")
+
+
+# Identificar columnas reales
 col_centro = buscar_columna(ns, "Centro")
 col_material = buscar_columna(ns, "Material")
-col_descripcion = buscar_columna(
-    ns, "Descripción del material"
-)
+col_descripcion = buscar_columna(ns, "Descripción del material")
 col_um = buscar_columna(ns, "UM")
 col_stock = buscar_columna(ns, "Stock Actual")
 col_cobertura = buscar_columna(ns, "Cobertura [Días]")
 col_clasificacion = buscar_columna(ns, "NS Corregido")
 col_consumo = buscar_columna(ns, "Consumo X̅")
+col_activa = buscar_columna(ns, "MMPP Activa")
+col_riesgo = buscar_columna(ns, "Riesgo MMPP")
 
-ns[col_centro] = ns[col_centro].astype(str).str.strip()
+
+# -----------------------------------------------------
+# FILTRO 1: CENTRO CORRESPONDIENTE
+# -----------------------------------------------------
+
+ns[col_centro] = (
+    ns[col_centro]
+    .astype(str)
+    .str.strip()
+    .str.upper()
+)
 
 ns = ns[
-    ns[col_centro] == centro
+    ns[col_centro] == centro.upper()
 ].copy()
+
 
 if ns.empty:
     st.warning(
-        f"No se encontraron datos para el centro {centro}."
+        f"No existen materias primas para el centro {centro}."
+    )
+    st.stop()
+
+
+# -----------------------------------------------------
+# FILTRO 2: SOLO MATERIAS PRIMAS ACTIVAS
+# -----------------------------------------------------
+
+activa = (
+    ns[col_activa]
+    .astype(str)
+    .str.strip()
+    .str.upper()
+)
+
+ns = ns[
+    activa.isin(["SI", "SÍ"])
+].copy()
+
+
+# -----------------------------------------------------
+# FILTRO 3: ELIMINAR CÓDIGOS DUPLICADOS
+# -----------------------------------------------------
+
+ns[col_material] = (
+    ns[col_material]
+    .astype(str)
+    .str.strip()
+)
+
+ns = ns[
+    ns[col_material].notna()
+    & (ns[col_material] != "")
+    & (ns[col_material].str.lower() != "nan")
+].copy()
+
+ns = ns.drop_duplicates(
+    subset=[col_centro, col_material],
+    keep="first"
+).copy()
+
+
+if ns.empty:
+    st.warning(
+        f"No se encontraron materias primas activas "
+        f"para el centro {centro}."
     )
     st.stop()
 
@@ -261,6 +345,10 @@ ns["_consumo"] = convertir_numero(
     ns[col_consumo]
 )
 
+ns["_riesgo"] = convertir_numero(
+    ns[col_riesgo]
+)
+
 ns["_clasificacion"] = (
     ns[col_clasificacion]
     .astype(str)
@@ -270,20 +358,42 @@ ns["_clasificacion"] = (
 
 
 # =====================================================
-# 9. INDICADORES GENERALES
+# 9. CÁLCULO DEL NIVEL DE SERVICIO
+# =====================================================
+
+riesgo_eb = ns.loc[
+    ns["_clasificacion"] == "EB",
+    "_riesgo"
+].sum()
+
+riesgo_sb = ns.loc[
+    ns["_clasificacion"] == "SB",
+    "_riesgo"
+].sum()
+
+riesgo_bb = ns.loc[
+    ns["_clasificacion"] == "BB",
+    "_riesgo"
+].sum()
+
+
+numerador = riesgo_eb + (0.5 * riesgo_sb)
+
+denominador = riesgo_bb + riesgo_eb + riesgo_sb
+
+if denominador > 0:
+    nivel = numerador / denominador
+else:
+    nivel = None
+
+
+# =====================================================
+# 10. INDICADORES Y GRÁFICO CIRCULAR
 # =====================================================
 
 st.markdown(
     '<div class="section-heading">Indicadores generales</div>',
     unsafe_allow_html=True
-)
-
-nivel = resumen_planta(datos, centro)["nivel_servicio"]
-
-nivel_texto = (
-    f"{nivel:.1%}"
-    if nivel is not None
-    else "N/D"
 )
 
 cantidad_materiales = ns[col_material].nunique()
@@ -292,25 +402,38 @@ cobertura_negativa = int(
     (ns["_cobertura_dias"] < 0).sum()
 )
 
-k1, k2, k3 = st.columns(3, gap="medium")
+nivel_texto = (
+    f"{nivel:.1%}"
+    if nivel is not None
+    else "N/D"
+)
 
-with k1:
+
+# Distribución horizontal:
+# Indicadores a la izquierda y gráfico a la derecha
+
+col_indicadores, col_grafico = st.columns(
+    [1, 2.2],
+    gap="large"
+)
+
+
+with col_indicadores:
+
     st.markdown(f"""
-    <div class="kpi-card">
+    <div class="kpi-card" style="margin-bottom:14px;">
         <div class="kpi-label">Nivel de servicio</div>
         <div class="kpi-value">{nivel_texto}</div>
     </div>
     """, unsafe_allow_html=True)
 
-with k2:
     st.markdown(f"""
-    <div class="kpi-card">
+    <div class="kpi-card" style="margin-bottom:14px;">
         <div class="kpi-label">Cantidad de materias primas</div>
         <div class="kpi-value">{cantidad_materiales}</div>
     </div>
     """, unsafe_allow_html=True)
 
-with k3:
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">
@@ -323,70 +446,83 @@ with k3:
     """, unsafe_allow_html=True)
 
 
-# =====================================================
-# 10. GRÁFICO CIRCULAR
-# =====================================================
+with col_grafico:
 
-st.markdown(
-    '<div class="section-heading">Clasificación de materias primas</div>',
-    unsafe_allow_html=True
-)
+    st.markdown(
+        '<div class="section-heading" style="margin-top:0;">'
+        'Clasificación de materias primas</div>',
+        unsafe_allow_html=True
+    )
 
-conteo = pd.Series({
-    "EB": int((ns["_clasificacion"] == "EB").sum()),
-    "BB": int((ns["_clasificacion"] == "BB").sum()),
-    "SB": int((ns["_clasificacion"] == "SB").sum())
-})
+    conteo = pd.Series({
+        "EB": int(
+            ns.loc[
+                ns["_clasificacion"] == "EB",
+                col_material
+            ].nunique()
+        ),
+        "BB": int(
+            ns.loc[
+                ns["_clasificacion"] == "BB",
+                col_material
+            ].nunique()
+        ),
+        "SB": int(
+            ns.loc[
+                ns["_clasificacion"] == "SB",
+                col_material
+            ].nunique()
+        )
+    })
 
-colores = {
-    "EB": "#299653",
-    "BB": "#D62828",
-    "SB": "#3478C9"
-}
+    datos_grafico = pd.DataFrame({
+        "Clasificación": conteo.index,
+        "Cantidad": conteo.values
+    })
 
-datos_grafico = pd.DataFrame({
-    "Clasificación": conteo.index,
-    "Cantidad": conteo.values
-})
+    colores = {
+        "EB": "#299653",
+        "BB": "#D62828",
+        "SB": "#3478C9"
+    }
 
-grafico = px.pie(
-    datos_grafico,
-    names="Clasificación",
-    values="Cantidad",
-    hole=0.48,
-    color="Clasificación",
-    color_discrete_map=colores
-)
+    grafico = px.pie(
+        datos_grafico,
+        names="Clasificación",
+        values="Cantidad",
+        hole=0.48,
+        color="Clasificación",
+        color_discrete_map=colores
+    )
 
-grafico.update_traces(
-    textposition="inside",
-    textinfo="label+value+percent",
-    insidetextfont=dict(
-        color="white",
-        size=13
-    ),
-    marker=dict(
-        line=dict(
+    grafico.update_traces(
+        textposition="inside",
+        textinfo="label+value+percent",
+        insidetextfont=dict(
             color="white",
-            width=2
+            size=13
+        ),
+        marker=dict(
+            line=dict(
+                color="white",
+                width=2
+            )
         )
     )
-)
 
-grafico.update_layout(
-    height=390,
-    showlegend=True,
-    legend_title_text="Clasificación",
-    margin=dict(t=15, b=15, l=15, r=15),
-    paper_bgcolor="rgba(0,0,0,0)",
-    plot_bgcolor="rgba(0,0,0,0)"
-)
+    grafico.update_layout(
+        height=370,
+        showlegend=True,
+        legend_title_text="Clasificación",
+        margin=dict(t=10, b=10, l=10, r=10),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)"
+    )
 
-st.plotly_chart(
-    grafico,
-    use_container_width=True
-)
-
+    st.plotly_chart(
+        grafico,
+        use_container_width=True
+    )
 
 # =====================================================
 # 11. CINCO MATERIAS PRIMAS CON MENOR STOCK
