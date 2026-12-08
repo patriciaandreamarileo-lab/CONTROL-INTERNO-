@@ -425,6 +425,7 @@ else:
     nivel = None
 
 
+
 # =====================================================
 # 11. INDICADORES GENERALES Y GRÁFICO
 # =====================================================
@@ -434,18 +435,27 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-
-cantidad_materiales = ns[col_material].nunique()
-
-cobertura_negativa = int(
-    (ns["_cobertura_dias"] < 0).sum()
-)
-
+# Nivel de servicio: solo materias primas activas
 nivel_texto = (
     f"{nivel:.1%}"
     if nivel is not None
     else "N/D"
 )
+
+# Cantidad de materias primas activas y únicas
+cantidad_materiales = ns[col_material].nunique()
+
+# Cantidad de materias primas con menos de 10 días
+# Se consideran activas e inactivas del centro seleccionado.
+
+coberturas_kpi = convertir_numero(
+    ns_todas[col_cobertura]
+)
+
+materias_menos_10 = ns_todas[
+    coberturas_kpi.notna()
+    & (coberturas_kpi < 10)
+][col_material].nunique()
 
 
 # Distribución horizontal
@@ -456,9 +466,7 @@ col_indicadores, col_grafico = st.columns(
 )
 
 
-# -----------------------------------------------------
-# INDICADORES A LA IZQUIERDA
-# -----------------------------------------------------
+# INDICADORES A LA DERECHA
 
 with col_indicadores:
 
@@ -483,18 +491,16 @@ with col_indicadores:
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">
-            Materias primas con menos de 0 días
+            Materias primas con menos de 10 días de cobertura
         </div>
         <div class="kpi-value" style="color:#D62828;">
-            {cobertura_negativa}
+            {materias_menos_10}
         </div>
     </div>
     """, unsafe_allow_html=True)
 
 
-# -----------------------------------------------------
-# GRÁFICO A LA DERECHA
-# -----------------------------------------------------
+# GRÁFICO A LA IZQUIERDA
 
 with col_grafico:
 
@@ -511,14 +517,12 @@ with col_grafico:
                 col_material
             ].nunique()
         ),
-
         "BB": int(
             ns.loc[
                 ns["_clasificacion"] == "BB",
                 col_material
             ].nunique()
         ),
-
         "SB": int(
             ns.loc[
                 ns["_clasificacion"] == "SB",
@@ -549,38 +553,19 @@ with col_grafico:
 
     grafico.update_traces(
         textposition="inside",
-        textinfo="label+value+percent",
-        insidetextfont=dict(
-            color="white",
-            size=13
-        ),
-        marker=dict(
-            line=dict(
-                color="white",
-                width=2
-            )
-        )
+        textinfo="label+value+percent"
     )
 
     grafico.update_layout(
         height=370,
         showlegend=True,
-        legend_title_text="Clasificación",
-        margin=dict(
-            t=10,
-            b=10,
-            l=10,
-            r=10
-        ),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)"
+        margin=dict(t=10, b=10, l=10, r=10)
     )
 
     st.plotly_chart(
         grafico,
         use_container_width=True
     )
-
 
 # =====================================================
 # 12. CINCO MATERIAS PRIMAS CON MENOR STOCK
