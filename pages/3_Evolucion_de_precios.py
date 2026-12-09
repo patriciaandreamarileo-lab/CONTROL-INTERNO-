@@ -1,7 +1,8 @@
-
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import requests
+import base64
 import io
 
 
@@ -14,6 +15,9 @@ st.set_page_config(
     page_icon="📈",
     layout="wide"
 )
+
+ARCHIVO_GITHUB = "data/Precios/precios.xlsx"
+HOJA_EXCEL = "Data"
 
 CENTROS = {
     "Río Loa": "E024",
@@ -56,7 +60,7 @@ st.markdown("""
     }
 
     .subtitulo {
-        color: #777;
+        color: #777777;
         font-size: 15px;
         margin-bottom: 25px;
     }
@@ -90,7 +94,7 @@ st.markdown("""
 
 
 # ============================================================
-# FUNCIONES
+# FUNCIONES DE FORMATO
 # ============================================================
 
 def formato_clp(valor):
@@ -104,12 +108,11 @@ def formato_numero(valor, decimales=2):
     if pd.isna(valor):
         return "-"
 
-    return f"{valor:,.{decimales}f}".replace(
-        ",", "X"
-    ).replace(
-        ".", ","
-    ).replace(
-        "X", "."
+    return (
+        f"{valor:,.{decimales}f}"
+        .replace(",", "X")
+        .replace(".", ",")
+        .replace("X", ".")
     )
 
 
@@ -121,15 +124,92 @@ def normalizar_codigo(serie):
     )
 
 
-def preparar_datos(archivo):
-    """
-    Lee la hoja Data del archivo SAP y prepara
-    los movimientos de entrada 101.
-    """
+# ============================================================
+# CONEXIÓN CON GITHUB
+# ============================================================
+
+@st.cache_data(ttl=600, show_spinner=False)
+def descargar_excel_github():
+
+    token = st.secrets.get("GITHUB_TOKEN")
+
+    repositorio = st.secrets.get(
+        "GITHUB_REPO",
+        "patriciaandreamarileo-lab/CONTROL-INTERNO-"
+    )
+
+    rama = st.secrets.get(
+        "GITHUB_BRANCH",
+        "main"
+    )
+
+    if not token:
+        raise ValueError(
+            "No se encontró GITHUB_TOKEN en los Secrets de Streamlit."
+        )
+
+    url = (
+        f"https://api.github.com/repos/"
+        f"{repositorio}/contents/{ARCHIVO_GITHUB}"
+    )
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
+
+    respuesta = requests.get(
+        url,
+        headers=headers,
+        params={"ref": rama},
+        timeout=60
+    )
+
+    if respuesta.status_code == 404:
+        raise FileNotFoundError(
+            f"No se encontró {ARCHIVO_GITHUB} en GitHub. "
+            "Verifica que Administración esté guardando el archivo "
+            "con esa ruta y nombre."
+        )
+
+    respuesta.raise_for_status()
+
+    informacion = respuesta.json()
+
+    contenido = informacion.get("content")
+
+    if contenido:
+        return base64.b64decode(contenido)
+
+    # Alternativa para archivos grandes
+    url_descarga = informacion.get("download_url")
+
+    if not url_descarga:
+        raise ValueError(
+            "GitHub no entregó el contenido del archivo."
+        )
+
+    descarga = requests.get(
+        url_descarga,
+        headers=headers,
+        timeout=120
+    )
+
+    descarga.raise_for_status()
+
+    return descarga.content
+
+
+# ============================================================
+# LECTURA Y PREPARACIÓN DEL EXCEL
+# ============================================================
+
+def preparar_datos(contenido):
 
     df = pd.read_excel(
-        archivo,
-        sheet_name="Data"
+        io.BytesIO(contenido),
+        sheet_name=HOJA_EXCEL
     )
 
     df.columns = [
@@ -157,12 +237,14 @@ def preparar_datos(archivo):
 
     if faltantes:
         raise ValueError(
-            "El archivo no contiene las siguientes columnas: "
+            "Faltan columnas en el Excel: "
             + ", ".join(faltantes)
         )
 
-    # Normalización de datos
-    df["Material"] = normalizar_codigo(df["Material"])
+    # Normalizar códigos
+    df["Material"] = normalizar_codigo(
+        df["Material"]
+    )
 
     df["Centro"] = (
         df["Centro"]
@@ -171,6 +253,15 @@ def preparar_datos(archivo):
         .str.upper()
     )
 
+    df["OC"] = normalizar_codigo(
+        df["Pedido"]
+    )
+
+    df["Proveedor"] = normalizar_codigo(
+        df["Proveedor"]
+    )
+
+    # Conversión de datos numéricos
     df["Movimiento"] = pd.to_numeric(
         df["Clase de movimiento"],
         errors="coerce"
@@ -181,20 +272,18 @@ def preparar_datos(archivo):
         errors="coerce"
     )
 
-    df["Importe"] = pd.to_numeric(
+    df["Importe local"] = pd.to_numeric(
         df["Impte.mon.local"],
         errors="coerce"
     )
 
+    # Fecha
     df["Fecha"] = pd.to_datetime(
         df["Fecha contabiliz."],
         errors="coerce"
     )
 
-    df["OC"] = normalizar_codigo(df["Pedido"])
-
-    df["Proveedor"] = normalizar_codigo(df["Proveedor"])
-
+    # Moneda original
     df["Moneda"] = (
         df["Moneda"]
         .astype("string")
@@ -202,16 +291,28 @@ def preparar_datos(archivo):
         .str.upper()
     )
 
+    # Descripción
     df["Descripción"] = (
         df["Descripción material"]
         .astype("string")
         .str.strip()
     )
 
-    # Mantener solamente movimientos de entrada 101
-    df = df[df["Movimiento"] == 101].copy()
+    # ========================================================
+    # FILTRAR MOVIMIENTOS
+    # ========================================================
 
-    # Eliminar filas sin datos fundamentales
+    # Solo movimientos 101
+    df = df[
+        df["Movimiento"] == 101
+    ].copy()
+
+    # Solo centros válidos
+    df = df[
+        df["Centro"].isin(CENTROS.values())
+    ].copy()
+
+    # Información fundamental
     df = df.dropna(
         subset=[
             "Material",
@@ -222,22 +323,33 @@ def preparar_datos(archivo):
         ]
     )
 
-    # Eliminar cantidades iguales a cero
-    df = df[df["Cantidad"] != 0].copy()
+    # Cantidades positivas
+    df = df[
+        df["Cantidad"] > 0
+    ].copy()
 
-    # Precio unitario en moneda local
-    df["Precio unitario"] = (
-        df["Importe"].abs()
-        / df["Cantidad"].abs()
+    # ========================================================
+    # CÁLCULO DE PRECIOS EN CLP
+    # ========================================================
+
+    # Impte.mon.local corresponde al importe en moneda local.
+    # En este archivo los registros con moneda informada
+    # aparecen en CLP.
+    #
+    # Si en futuras cargas aparecen otras monedas, se utiliza
+    # el importe local informado por SAP para obtener el valor
+    # equivalente en CLP, sin inventar tipos de cambio.
+
+    df["Precio CLP"] = (
+        df["Importe local"] / df["Cantidad"]
     )
 
-    # Solo CLP puede participar en la comparación
-    # No se inventan tipos de cambio para otras monedas.
-    df["Precio CLP"] = df["Precio unitario"].where(
-        (df["Moneda"] == "CLP")
-        & (df["Importe"] > 0)
-        & (df["Cantidad"] > 0)
-    )
+    # Se excluyen precios no válidos del análisis
+    df.loc[
+        (df["Importe local"] <= 0)
+        | (df["Precio CLP"] <= 0),
+        "Precio CLP"
+    ] = pd.NA
 
     # Periodo mensual
     df["Periodo"] = df["Fecha"].dt.to_period("M")
@@ -257,24 +369,14 @@ def preparar_datos(archivo):
 
 
 # ============================================================
-# CÁLCULO DE VARIACIÓN DE PRECIOS
+# CÁLCULO DEL TOP 5
 # ============================================================
 
 def calcular_top5(datos):
-    """
-    Calcula la variación porcentual entre el precio mínimo
-    y máximo de cada materia prima.
-
-    Variación (%) = ((Máximo - Mínimo) / Mínimo) * 100
-    """
 
     validos = datos.dropna(
         subset=["Precio CLP"]
     ).copy()
-
-    validos = validos[
-        validos["Precio CLP"] > 0
-    ]
 
     resultados = []
 
@@ -317,31 +419,26 @@ def calcular_top5(datos):
 
 
 # ============================================================
-# GRÁFICO MENSUAL
+# GRÁFICO DE EVOLUCIÓN MENSUAL
 # ============================================================
 
-def crear_grafico(datos, codigo, descripcion):
+def crear_grafico(datos):
 
     datos = datos.dropna(
         subset=["Precio CLP"]
     ).copy()
 
-    datos = datos[
-        datos["Precio CLP"] > 0
-    ]
-
     if datos.empty:
         return None
 
-    # Precio promedio ponderado mensual:
-    # suma de importes / suma de cantidades.
+    # Precio promedio ponderado mensual
     mensual = (
         datos.groupby(
             ["Periodo", "Mes", "Orden mes"],
             as_index=False
         )
         .agg(
-            Importe=("Importe", "sum"),
+            Importe=("Importe local", "sum"),
             Cantidad=("Cantidad", "sum"),
             Compras=("OC", "count")
         )
@@ -351,15 +448,19 @@ def crear_grafico(datos, codigo, descripcion):
         mensual["Importe"] / mensual["Cantidad"]
     )
 
-    mensual = mensual.sort_values("Orden mes")
+    mensual = mensual.sort_values(
+        "Orden mes"
+    )
 
     fig = px.line(
         mensual,
         x="Mes",
         y="Precio mensual",
         markers=True,
-        custom_data=["Compras", "Cantidad"],
-        title="Evolución mensual del precio",
+        custom_data=[
+            "Compras",
+            "Cantidad"
+        ],
         labels={
             "Mes": "Mes",
             "Precio mensual": "Precio unitario promedio (CLP)"
@@ -387,7 +488,7 @@ def crear_grafico(datos, codigo, descripcion):
         margin=dict(
             l=20,
             r=20,
-            t=65,
+            t=35,
             b=25
         )
     )
@@ -411,8 +512,8 @@ def crear_tabla_compras(datos):
         "Proveedor",
         "Moneda",
         "Cantidad",
-        "Importe",
-        "Precio unitario"
+        "Importe local",
+        "Precio CLP"
     ]
 
     tabla = datos[columnas].copy()
@@ -422,8 +523,9 @@ def crear_tabla_compras(datos):
             "Fecha": "Fecha de contabilización",
             "OC": "Orden de compra",
             "Proveedor": "Código proveedor",
-            "Importe": "Importe en moneda local",
-            "Precio unitario": "Precio unitario en moneda local"
+            "Moneda": "Moneda original",
+            "Importe local": "Importe local (CLP)",
+            "Precio CLP": "Precio unitario (CLP)"
         }
     )
 
@@ -432,17 +534,18 @@ def crear_tabla_compras(datos):
         .dt.strftime("%d-%m-%Y")
     )
 
-    tabla["Cantidad"] = tabla["Cantidad"].apply(
-        formato_numero
+    tabla["Cantidad"] = (
+        tabla["Cantidad"]
+        .apply(formato_numero)
     )
 
-    tabla["Importe en moneda local"] = (
-        tabla["Importe en moneda local"]
+    tabla["Importe local (CLP)"] = (
+        tabla["Importe local (CLP)"]
         .apply(formato_clp)
     )
 
-    tabla["Precio unitario en moneda local"] = (
-        tabla["Precio unitario en moneda local"]
+    tabla["Precio unitario (CLP)"] = (
+        tabla["Precio unitario (CLP)"]
         .apply(formato_clp)
     )
 
@@ -473,34 +576,56 @@ st.markdown(
 
 
 # ============================================================
-# CARGA DEL ARCHIVO
+# ACTUALIZAR INFORMACIÓN
 # ============================================================
 
-st.subheader("Carga de archivo SAP")
+col_actualizar, col_estado = st.columns([1, 3])
 
-archivo = st.file_uploader(
-    "Sube el Excel de movimientos SAP",
-    type=["xlsx", "xls"],
-    help="El archivo debe contener una hoja llamada Data."
-)
+with col_actualizar:
 
-if archivo is None:
+    if st.button(
+        "🔄 Actualizar información",
+        use_container_width=True
+    ):
+        descargar_excel_github.clear()
+        st.rerun()
+
+
+# ============================================================
+# DESCARGAR ARCHIVO DESDE GITHUB
+# ============================================================
+
+try:
+
+    with st.spinner(
+        "Cargando archivo de movimientos SAP desde GitHub..."
+    ):
+
+        contenido = descargar_excel_github()
+
+        datos = preparar_datos(contenido)
+
+except FileNotFoundError as error:
+
+    st.error(str(error))
 
     st.info(
-        "Para comenzar, carga el archivo Excel de movimientos SAP."
+        "Ingresa a Administración y verifica que el archivo "
+        "de movimientos SAP se haya guardado en "
+        "`data/Precios/precios.xlsx`."
     )
 
     st.stop()
 
-
-try:
-    with st.spinner("Procesando archivo..."):
-        datos = preparar_datos(archivo)
-
 except Exception as error:
 
     st.error(
-        f"No fue posible procesar el archivo: {error}"
+        f"No fue posible cargar la información: {error}"
+    )
+
+    st.info(
+        "Verifica los Secrets de GitHub y que el archivo "
+        "esté disponible en el repositorio."
     )
 
     st.stop()
@@ -516,8 +641,8 @@ if datos.empty:
 
 
 st.success(
-    f"Archivo cargado correctamente. "
-    f"Se encontraron {len(datos):,} registros de entrada."
+    f"Información cargada correctamente. "
+    f"{len(datos):,} registros de entrada disponibles."
 )
 
 
@@ -535,15 +660,27 @@ if "planta_evolucion" not in st.session_state:
 col1, col2, col3 = st.columns(3)
 
 with col1:
-    if st.button("RÍO LOA", key="planta_rio"):
+    if st.button(
+        "RÍO LOA",
+        key="planta_rio",
+        use_container_width=True
+    ):
         st.session_state["planta_evolucion"] = "Río Loa"
 
 with col2:
-    if st.button("PRILLEX", key="planta_prillex"):
+    if st.button(
+        "PRILLEX",
+        key="planta_prillex",
+        use_container_width=True
+    ):
         st.session_state["planta_evolucion"] = "Prillex"
 
 with col3:
-    if st.button("PUNTA TEATINOS", key="planta_punta"):
+    if st.button(
+        "PUNTA TEATINOS",
+        key="planta_punta",
+        use_container_width=True
+    ):
         st.session_state["planta_evolucion"] = "Punta Teatinos"
 
 
@@ -563,7 +700,7 @@ st.markdown(
 
 
 # ============================================================
-# FILTRAR DATOS POR PLANTA
+# FILTRAR POR PLANTA
 # ============================================================
 
 datos_planta = datos[
@@ -609,7 +746,7 @@ k3.metric(
 
 
 # ============================================================
-# TOP 5
+# TOP 5 MATERIAS PRIMAS
 # ============================================================
 
 st.divider()
@@ -623,7 +760,7 @@ top5 = calcular_top5(datos_planta)
 if top5.empty:
 
     st.warning(
-        "No existen precios válidos en CLP para calcular "
+        "No existen precios válidos para calcular "
         "la variación de precios de esta planta."
     )
 
@@ -679,7 +816,7 @@ st.subheader(
 
 st.caption(
     "Cada gráfico muestra el precio promedio ponderado mensual "
-    "de las compras registradas. Los puntos representan cada mes "
+    "de las compras registradas. Los puntos representan los meses "
     "con información disponible."
 )
 
@@ -693,7 +830,9 @@ for indice, fila in top5.iterrows():
         datos_planta["Material"] == codigo
     ].copy()
 
-    datos_material = datos_material.sort_values("Fecha")
+    datos_material = datos_material.sort_values(
+        "Fecha"
+    )
 
     st.markdown(
         f"""
@@ -704,7 +843,9 @@ for indice, fila in top5.iterrows():
         unsafe_allow_html=True
     )
 
-    st.caption(f"Código de material: {codigo}")
+    st.caption(
+        f"Código de material: {codigo}"
+    )
 
     precio_minimo = fila["Precio mínimo"]
     precio_maximo = fila["Precio máximo"]
@@ -727,10 +868,9 @@ for indice, fila in top5.iterrows():
         f"{variacion:.2f}%"
     )
 
+    # Gráfico
     grafico = crear_grafico(
-        datos_material,
-        codigo,
-        descripcion
+        datos_material
     )
 
     if grafico is not None:
@@ -746,7 +886,10 @@ for indice, fila in top5.iterrows():
             "No hay precios válidos para construir el gráfico."
         )
 
-    st.markdown("**Detalle de órdenes de compra**")
+    # Tabla
+    st.markdown(
+        "**Detalle de órdenes de compra**"
+    )
 
     tabla = crear_tabla_compras(
         datos_material
@@ -758,12 +901,13 @@ for indice, fila in top5.iterrows():
         hide_index=True
     )
 
+    # Descargar tabla individual
     csv = tabla.to_csv(
         index=False
     ).encode("utf-8-sig")
 
     st.download_button(
-        label=f"Descargar compras - {codigo}",
+        label="⬇️ Descargar detalle de compras",
         data=csv,
         file_name=f"compras_{centro}_{codigo}.csv",
         mime="text/csv",
@@ -778,9 +922,9 @@ for indice, fila in top5.iterrows():
 # ============================================================
 
 st.caption(
-    "Fuente: archivo Excel de movimientos SAP cargado por el usuario. "
-    "Se consideran movimientos 101 y se excluyen movimientos 102. "
-    "La variación se calcula entre el precio unitario mínimo y máximo "
-    "registrado en CLP. El gráfico utiliza el promedio ponderado "
-    "mensual de los precios."
+    "Fuente: archivo de movimientos SAP almacenado en GitHub. "
+    "Se consideran movimientos 101 y se excluyen los movimientos 102. "
+    "La variación se calcula entre el precio unitario mínimo y máximo. "
+    "El importe local de SAP se utiliza para expresar los precios en CLP. "
+    "El proveedor se identifica mediante el código disponible en el Excel."
 )
