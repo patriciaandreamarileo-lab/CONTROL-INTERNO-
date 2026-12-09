@@ -229,23 +229,47 @@ def cargar_archivos_github():
     return mrp, sap
 
 
+
 # =========================================================
-# 5. ENCABEZADO
+# ENCABEZADO DE PLANTA
 # =========================================================
 
 st.markdown(
-    '<div class="page-title">CONSUMO PROMEDIO</div>',
+    f"""
+    <div style="
+        background: linear-gradient(110deg, #26834A, #173B65);
+        padding: 24px;
+        border-radius: 10px;
+        margin: 15px 0 25px 0;
+        color: white;
+    ">
+        <div style="
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 1.5px;
+        ">
+            ANÁLISIS DE CONSUMO PROMEDIO
+        </div>
+
+        <div style="
+            font-size: 29px;
+            font-weight: 700;
+            margin-top: 6px;
+        ">
+            {planta.upper()}
+        </div>
+
+        <div style="
+            font-size: 14px;
+            color: #E2E8F0;
+            margin-top: 5px;
+        ">
+            Centro SAP: {centro}
+        </div>
+    </div>
+    """,
     unsafe_allow_html=True
 )
-
-st.markdown("""
-<div class="page-description">
-Consulta el consumo histórico individual de cada materia prima,
-los movimientos registrados en SAP y las proyecciones de consumo
-de cada planta.
-</div>
-""", unsafe_allow_html=True)
-
 
 # =========================================================
 # 6. SELECCIÓN DE PLANTA
