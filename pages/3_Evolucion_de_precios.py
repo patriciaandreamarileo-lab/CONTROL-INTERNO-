@@ -1,3 +1,4 @@
+
 import base64
 import io
 import requests
@@ -29,14 +30,6 @@ COLORES = {
 
 REPO_DEFAULT = "patriciaandreamarileo-lab/CONTROL-INTERNO-"
 
-# Lista USD pendiente de incorporar con la clasificación
-# original validada. No se deduce la moneda desde SAP.
-MATERIALES_USD = {
-    "E024": set(),
-    "E002": set(),
-    "E026": set()
-}
-
 
 # ============================================================
 # 2. CONEXIÓN CON GITHUB
@@ -57,14 +50,9 @@ def descargar_github(ruta):
     branch = obtener_secret("GITHUB_BRANCH", "main")
 
     if not token:
-        raise ValueError(
-            "No se encontró GITHUB_TOKEN en los Secrets."
-        )
+        raise ValueError("No se encontró GITHUB_TOKEN.")
 
-    url = (
-        f"https://api.github.com/repos/"
-        f"{repo}/contents/{ruta}"
-    )
+    url = f"https://api.github.com/repos/{repo}/contents/{ruta}"
 
     headers = {
         "Authorization": f"Bearer {token}",
@@ -80,29 +68,21 @@ def descargar_github(ruta):
     )
 
     response.raise_for_status()
-
     archivo = response.json()
 
     contenido = archivo.get("content")
-    encoding = archivo.get("encoding")
 
-    # Archivos pequeños
-    if contenido and encoding == "base64":
+    if contenido and archivo.get("encoding") == "base64":
         return base64.b64decode(contenido)
 
-    # Archivos grandes
     download_url = archivo.get("download_url")
 
     if download_url:
-
         descarga = requests.get(
             download_url,
-            headers={
-                "Authorization": f"Bearer {token}"
-            },
+            headers={"Authorization": f"Bearer {token}"},
             timeout=120
         )
-
         descarga.raise_for_status()
 
         if descarga.content:
@@ -114,7 +94,7 @@ def descargar_github(ruta):
 
 
 # ============================================================
-# 3. CARGA DE EXCEL
+# 3. CARGA DE ARCHIVOS
 # ============================================================
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -126,7 +106,8 @@ def cargar_precios():
 
     return pd.read_excel(
         io.BytesIO(contenido),
-        sheet_name="Data"
+        sheet_name="Data",
+        engine="openpyxl"
     )
 
 
@@ -165,17 +146,15 @@ def codigo_texto(valor):
 
     try:
         numero = float(valor)
-
         if numero.is_integer():
             return str(int(numero))
-
     except (ValueError, TypeError):
         pass
 
     return str(valor).strip().replace(" ", "")
 
 
-def limpiar_texto(valor):
+def texto_limpio(valor):
 
     if pd.isna(valor):
         return ""
@@ -183,21 +162,21 @@ def limpiar_texto(valor):
     return str(valor).strip()
 
 
-def normalizar_fecha(serie):
+def normalizar_centro(valor):
 
-    return pd.to_datetime(
-        serie,
-        errors="coerce"
-    )
+    if pd.isna(valor):
+        return ""
+
+    return str(valor).strip().upper()
 
 
 # ============================================================
 # 5. CATÁLOGO DE MATERIAS PRIMAS
 # ============================================================
 
-def preparar_catalogo(diccionario):
+def preparar_catalogo(df):
 
-    df = diccionario.copy()
+    df = df.copy()
 
     requeridas = [
         "Centro",
@@ -206,8 +185,7 @@ def preparar_catalogo(diccionario):
     ]
 
     faltantes = [
-        c for c in requeridas
-        if c not in df.columns
+        c for c in requeridas if c not in df.columns
     ]
 
     if faltantes:
@@ -216,31 +194,23 @@ def preparar_catalogo(diccionario):
             + ", ".join(faltantes)
         )
 
-    df["Centro"] = (
-        df["Centro"]
-        .astype(str)
-        .str.strip()
-        .str.upper()
-    )
-
-    df["Material"] = df["Material"].apply(
-        codigo_texto
-    )
+    df["Centro"] = df["Centro"].apply(normalizar_centro)
+    df["Material"] = df["Material"].apply(codigo_texto)
 
     df["Descripción"] = (
-        df["Descripción del material"]
-        .apply(limpiar_texto)
+        df["Descripción del material"].apply(texto_limpio)
     )
 
     df = df[
         df["Centro"].isin(CENTROS.values())
     ].copy()
 
+    df = df.dropna(subset=["Material"])
+
     df = df[
-        df["Material"].notna()
-        & (df["Material"] != "")
+        (df["Material"] != "")
         & (df["Descripción"] != "")
-    ].copy()
+    ]
 
     df = df.drop_duplicates(
         subset=["Centro", "Material"],
@@ -254,18 +224,14 @@ def preparar_catalogo(diccionario):
 # 6. PROVEEDORES
 # ============================================================
 
-def preparar_proveedores(proveedores):
+def preparar_proveedores(df):
 
-    df = proveedores.copy()
+    df = df.copy()
 
-    requeridas = [
-        "Acreedor",
-        "Proveedor"
-    ]
+    requeridas = ["Acreedor", "Proveedor"]
 
     faltantes = [
-        c for c in requeridas
-        if c not in df.columns
+        c for c in requeridas if c not in df.columns
     ]
 
     if faltantes:
@@ -274,33 +240,21 @@ def preparar_proveedores(proveedores):
             + ", ".join(faltantes)
         )
 
-    df["Acreedor"] = df["Acreedor"].apply(
-        codigo_texto
-    )
+    df["Acreedor"] = df["Acreedor"].apply(codigo_texto)
+    df["Proveedor"] = df["Proveedor"].apply(texto_limpio)
 
-    df["Proveedor"] = df["Proveedor"].apply(
-        limpiar_texto
-    )
-
-    df = df.dropna(
-        subset=["Acreedor"]
-    )
+    df = df.dropna(subset=["Acreedor"])
 
     df = df.drop_duplicates(
         subset=["Acreedor"],
         keep="first"
     )
 
-    return dict(
-        zip(
-            df["Acreedor"],
-            df["Proveedor"]
-        )
-    )
+    return dict(zip(df["Acreedor"], df["Proveedor"]))
 
 
 # ============================================================
-# 7. PRECIOS
+# 7. PREPARACIÓN DE COMPRAS
 # ============================================================
 
 def preparar_precios(df, mapa_proveedores):
@@ -310,7 +264,6 @@ def preparar_precios(df, mapa_proveedores):
     requeridas = [
         "Material",
         "Centro",
-        "Clase de movimiento",
         "Ctd.en UM entrada",
         "Descripción material",
         "Pedido",
@@ -320,8 +273,7 @@ def preparar_precios(df, mapa_proveedores):
     ]
 
     faltantes = [
-        c for c in requeridas
-        if c not in df.columns
+        c for c in requeridas if c not in df.columns
     ]
 
     if faltantes:
@@ -330,22 +282,13 @@ def preparar_precios(df, mapa_proveedores):
             + ", ".join(faltantes)
         )
 
-    df["Material"] = df["Material"].apply(
-        codigo_texto
-    )
+    # Códigos como texto
+    df["Material"] = df["Material"].apply(codigo_texto)
+    df["Centro"] = df["Centro"].apply(normalizar_centro)
+    df["Pedido"] = df["Pedido"].apply(codigo_texto)
+    df["Proveedor"] = df["Proveedor"].apply(codigo_texto)
 
-    df["Centro"] = (
-        df["Centro"]
-        .astype(str)
-        .str.strip()
-        .str.upper()
-    )
-
-    df["Clase de movimiento"] = pd.to_numeric(
-        df["Clase de movimiento"],
-        errors="coerce"
-    )
-
+    # Datos numéricos
     df["Cantidad"] = pd.to_numeric(
         df["Ctd.en UM entrada"],
         errors="coerce"
@@ -356,36 +299,42 @@ def preparar_precios(df, mapa_proveedores):
         errors="coerce"
     )
 
-    df["Fecha"] = normalizar_fecha(
-        df["Fecha contabiliz."]
-    )
-
-    df["Pedido"] = df["Pedido"].apply(
-        codigo_texto
-    )
-
-    df["Proveedor"] = df["Proveedor"].apply(
-        codigo_texto
+    # Fecha de contabilización
+    df["Fecha"] = pd.to_datetime(
+        df["Fecha contabiliz."],
+        errors="coerce",
+        dayfirst=True
     )
 
     df["Descripción SAP"] = (
-        df["Descripción material"]
-        .apply(limpiar_texto)
+        df["Descripción material"].apply(texto_limpio)
     )
 
-    # Solo entradas 101.
-    # Las anulaciones 102 no se contabilizan como compras.
-    df = df[
-        df["Clase de movimiento"] == 101
-    ].copy()
+    # Normalizar movimiento si existe
+    if "Clase de movimiento" in df.columns:
 
+        df["Movimiento"] = (
+            df["Clase de movimiento"]
+            .astype(str)
+            .str.replace(".0", "", regex=False)
+            .str.strip()
+        )
+
+        # Excluir anulaciones, pero no exigir exclusivamente 101.
+        df = df[
+            ~df["Movimiento"].isin(["102", "106"])
+        ].copy()
+
+    # Solo centros que pertenecen a las tres plantas
     df = df[
         df["Centro"].isin(CENTROS.values())
     ].copy()
 
+    # Una compra debe tener OC, material, fecha, cantidad e importe.
     df = df.dropna(
         subset=[
             "Material",
+            "Pedido",
             "Fecha",
             "Cantidad",
             "Importe CLP"
@@ -393,15 +342,17 @@ def preparar_precios(df, mapa_proveedores):
     )
 
     df = df[
-        (df["Cantidad"] > 0)
+        (df["Pedido"] != "")
+        & (df["Cantidad"] > 0)
         & (df["Importe CLP"] > 0)
     ].copy()
 
-    # Precio unitario contable en CLP.
-    df["Precio CLP"] = (
+    # Precio unitario en CLP
+    df["Precio unitario"] = (
         df["Importe CLP"] / df["Cantidad"]
     )
 
+    # Nombre del proveedor
     df["Nombre proveedor"] = (
         df["Proveedor"].map(mapa_proveedores)
     )
@@ -412,47 +363,31 @@ def preparar_precios(df, mapa_proveedores):
         )
     )
 
-    df["Moneda análisis"] = df.apply(
-        lambda r: (
-            "USD"
-            if r["Material"] in MATERIALES_USD.get(
-                r["Centro"], set()
-            )
-            else "CLP"
-        ),
-        axis=1
-    )
-
-    # El importe del Excel está en moneda local CLP.
-    # No se presenta como precio USD original.
-    df["Precio unitario"] = df["Precio CLP"]
-
     return df
 
 
 # ============================================================
-# 8. TOP 5
+# 8. TOP 5 MATERIAS PRIMAS
 # ============================================================
 
-def calcular_top5(datos):
+def calcular_top5(df):
 
     filas = []
 
-    for (material, descripcion), grupo in datos.groupby(
+    for (material, descripcion), grupo in df.groupby(
         ["Material", "Descripción"],
         dropna=False
     ):
 
         grupo = grupo.sort_values("Fecha")
 
-        # Se necesitan al menos dos observaciones.
         if len(grupo) < 2:
             continue
 
         inicial = grupo.iloc[0]["Precio unitario"]
         reciente = grupo.iloc[-1]["Precio unitario"]
 
-        if pd.isna(inicial) or inicial == 0:
+        if pd.isna(inicial) or inicial <= 0:
             continue
 
         variacion = (
@@ -462,10 +397,10 @@ def calcular_top5(datos):
         filas.append({
             "Código": str(material),
             "Materia prima": descripcion,
-            "Precio inicial": inicial,
-            "Precio reciente": reciente,
+            "Precio inicial CLP": inicial,
+            "Precio reciente CLP": reciente,
             "Variación (%)": variacion,
-            "Compras": len(grupo)
+            "Cantidad de compras": len(grupo)
         })
 
     resultado = pd.DataFrame(filas)
@@ -482,13 +417,11 @@ def calcular_top5(datos):
         ascending=False
     ).head(5)
 
-    return resultado.drop(
-        columns=["Orden"]
-    )
+    return resultado.drop(columns=["Orden"])
 
 
 # ============================================================
-# 9. ENCABEZADO
+# 9. TÍTULO
 # ============================================================
 
 st.title("💲 Evolución de precios de materias primas")
@@ -500,20 +433,18 @@ st.caption(
 
 
 # ============================================================
-# 10. CARGA DE INFORMACIÓN
+# 10. CARGA
 # ============================================================
 
 try:
 
-    with st.spinner("Cargando información..."):
+    with st.spinner("Cargando archivos desde GitHub..."):
 
         precios_raw = cargar_precios()
 
         diccionario_raw, proveedores_raw = cargar_mrp()
 
-        catalogo = preparar_catalogo(
-            diccionario_raw
-        )
+        catalogo = preparar_catalogo(diccionario_raw)
 
         mapa_proveedores = preparar_proveedores(
             proveedores_raw
@@ -526,30 +457,47 @@ try:
 
 except Exception as e:
 
-    st.error(
-        f"No fue posible cargar la información: {e}"
-    )
-
+    st.error(f"No fue posible cargar la información: {e}")
     st.stop()
 
 
 # ============================================================
-# 11. SELECCIÓN DE PLANTA
-# DISEÑO COMO LA IMAGEN 3
+# 11. DIAGNÓSTICO DE REGISTROS
 # ============================================================
 
-st.markdown(
-    """
-    <style>
-    div.stButton > button {
-        border-radius: 9px;
-        min-height: 42px;
-        font-weight: 500;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True
-)
+with st.expander("Diagnóstico de compras leídas"):
+
+    diagnostico = []
+
+    for nombre, centro_codigo in CENTROS.items():
+
+        registros = precios[
+            precios["Centro"] == centro_codigo
+        ]
+
+        diagnostico.append({
+            "Planta": nombre,
+            "Centro": centro_codigo,
+            "Registros de compra": len(registros),
+            "Materias primas": registros["Material"].nunique(),
+            "Órdenes de compra": registros["Pedido"].nunique()
+        })
+
+    st.dataframe(
+        pd.DataFrame(diagnostico),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Este diagnóstico muestra los registros que superaron "
+        "los filtros de compra del archivo de precios."
+    )
+
+
+# ============================================================
+# 12. SELECCIÓN DE PLANTA
+# ============================================================
 
 if "planta_precios" not in st.session_state:
     st.session_state.planta_precios = "Río Loa"
@@ -557,39 +505,29 @@ if "planta_precios" not in st.session_state:
 col1, col2, col3 = st.columns(3)
 
 with col1:
-    if st.button(
-        "RÍO LOA",
-        key="seleccionar_rio",
-        use_container_width=True
-    ):
+    if st.button("RÍO LOA", use_container_width=True):
         st.session_state.planta_precios = "Río Loa"
+        st.rerun()
 
 with col2:
-    if st.button(
-        "PRILLEX",
-        key="seleccionar_prillex",
-        use_container_width=True
-    ):
+    if st.button("PRILLEX", use_container_width=True):
         st.session_state.planta_precios = "Prillex"
+        st.rerun()
 
 with col3:
-    if st.button(
-        "PUNTA TEATINOS",
-        key="seleccionar_teatinos",
-        use_container_width=True
-    ):
+    if st.button("PUNTA TEATINOS", use_container_width=True):
         st.session_state.planta_precios = "Punta Teatinos"
+        st.rerun()
 
 
 planta = st.session_state.planta_precios
 centro = CENTROS[planta]
 color = COLORES[planta]
 
-# Franja de color de ancho completo
 st.markdown(
     f"""
     <div style="
-        background-color:{color};
+        background:{color};
         color:white;
         border-radius:10px;
         padding:18px 20px;
@@ -599,7 +537,7 @@ st.markdown(
         font-weight:700;
     ">
         {planta.upper()}
-        <span style="font-size:14px; font-weight:400;">
+        <span style="font-size:14px;font-weight:400;">
             | Centro {centro}
         </span>
     </div>
@@ -607,14 +545,9 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# Los botones actualizan el estado al siguiente rerun.
-# Este rerun permite que cambien la franja y los datos.
-if st.session_state.get("_ultima_planta") != planta:
-    st.session_state["_ultima_planta"] = planta
-
 
 # ============================================================
-# 12. DATOS DE LA PLANTA
+# 13. DATOS DE LA PLANTA
 # ============================================================
 
 datos_catalogo = catalogo[
@@ -625,67 +558,50 @@ datos_precios = precios[
     precios["Centro"] == centro
 ].copy()
 
-# Cruce de precios con catálogo.
-# LEFT JOIN: no elimina materiales sin compras.
-datos = datos_catalogo.merge(
-    datos_precios,
+# Agregar descripción oficial del MRP a las compras.
+datos_precios = datos_precios.merge(
+    datos_catalogo[
+        ["Centro", "Material", "Descripción"]
+    ],
     on=["Centro", "Material"],
-    how="left",
-    suffixes=("_MRP", "_SAP")
+    how="left"
 )
 
-# La descripción oficial siempre viene del diccionario MRP.
-datos["Descripción"] = datos["Descripción"]
-
-datos["Tiene compras"] = datos["Fecha"].notna()
+# Para materiales que no aparezcan en el catálogo,
+# conservar la descripción de SAP.
+datos_precios["Descripción"] = (
+    datos_precios["Descripción"]
+    .fillna(datos_precios["Descripción SAP"])
+)
 
 
 # ============================================================
-# 13. INDICADORES
+# 14. INDICADORES
 # ============================================================
 
 total_materiales = datos_catalogo["Material"].nunique()
 
-materiales_con_compra = datos_precios[
+materiales_con_compras = datos_precios[
     "Material"
 ].nunique()
 
-materiales_sin_compra = max(
-    total_materiales - materiales_con_compra,
+materiales_sin_compras = max(
+    total_materiales - materiales_con_compras,
     0
 )
 
-total_registros = len(datos_precios)
-
-total_ordenes = datos_precios[
-    "Pedido"
-].nunique()
+total_ordenes = datos_precios["Pedido"].nunique()
 
 m1, m2, m3, m4 = st.columns(4)
 
-m1.metric(
-    "Materias primas",
-    f"{total_materiales:,}"
-)
-
-m2.metric(
-    "Materias primas con compras",
-    f"{materiales_con_compra:,}"
-)
-
-m3.metric(
-    "Materias primas sin compras",
-    f"{materiales_sin_compra:,}"
-)
-
-m4.metric(
-    "Órdenes de compra",
-    f"{total_ordenes:,}"
-)
+m1.metric("Materias primas", f"{total_materiales:,}")
+m2.metric("Materias primas con compras", f"{materiales_con_compras:,}")
+m3.metric("Materias primas sin compras", f"{materiales_sin_compras:,}")
+m4.metric("Órdenes de compra", f"{total_ordenes:,}")
 
 
 # ============================================================
-# 14. TOP 5 EN TABLA
+# 15. TOP 5 EN TABLA
 # ============================================================
 
 st.divider()
@@ -694,32 +610,26 @@ st.subheader(
     "Top 5 materias primas con mayor variación de precios"
 )
 
-top5 = calcular_top5(datos_precios.merge(
-    datos_catalogo[
-        ["Centro", "Material", "Descripción"]
-    ],
-    on=["Centro", "Material"],
-    how="left"
-))
+top5 = calcular_top5(datos_precios)
 
 if top5.empty:
 
     st.info(
-        "No hay suficientes compras de una misma materia prima "
-        "para calcular variaciones en esta planta."
+        "No hay suficientes registros de compra para calcular "
+        "variaciones de precios en esta planta."
     )
 
 else:
 
     tabla_top = top5.copy()
 
-    tabla_top["Precio inicial"] = (
-        tabla_top["Precio inicial"]
+    tabla_top["Precio inicial CLP"] = (
+        tabla_top["Precio inicial CLP"]
         .map(lambda x: f"${x:,.2f}")
     )
 
-    tabla_top["Precio reciente"] = (
-        tabla_top["Precio reciente"]
+    tabla_top["Precio reciente CLP"] = (
+        tabla_top["Precio reciente CLP"]
         .map(lambda x: f"${x:,.2f}")
     )
 
@@ -736,7 +646,7 @@ else:
 
 
 # ============================================================
-# 15. BUSCADOR DE MATERIAS PRIMAS
+# 16. BUSCADOR
 # ============================================================
 
 st.divider()
@@ -752,14 +662,12 @@ opciones = datos_catalogo[
     ["Material", "Descripción"]
 ].drop_duplicates().copy()
 
-opciones["Material"] = (
-    opciones["Material"].astype(str)
-)
+opciones["Material"] = opciones["Material"].astype(str)
 
 opciones["Opción"] = (
     opciones["Material"]
     + " -- "
-    + opciones["Descripción"]
+    + opciones["Descripción"].astype(str)
 )
 
 if busqueda.strip():
@@ -784,9 +692,7 @@ opciones = opciones.sort_values(
 
 if opciones.empty:
 
-    st.warning(
-        "No se encontraron materias primas con ese criterio."
-    )
+    st.warning("No se encontraron materias primas.")
 
 else:
 
@@ -797,7 +703,6 @@ else:
 
     codigo = seleccion.split(" -- ", 1)[0]
 
-    # Datos de catálogo, incluso si no existen compras.
     material_catalogo = datos_catalogo[
         datos_catalogo["Material"].astype(str) == codigo
     ].iloc[0]
@@ -808,10 +713,6 @@ else:
 
     detalle = detalle.sort_values("Fecha")
 
-    # ========================================================
-    # 16. INFORMACIÓN GENERAL DEL MATERIAL
-    # ========================================================
-
     st.markdown(
         f"""
         **Código:** {codigo}
@@ -820,25 +721,16 @@ else:
         """
     )
 
-    if "UM" in material_catalogo.index:
-        st.caption(
-            f"Unidad de medida: {material_catalogo['UM']}"
-        )
-
     if detalle.empty:
 
         st.warning(
             "Esta materia prima pertenece al catálogo de la planta, "
-            "pero no tiene compras registradas en el Excel de precios "
-            "actualmente cargado."
+            "pero no tiene compras registradas en el Excel de precios."
         )
 
-        # No detener la página: el catálogo y el resto del panel
-        # siguen visibles.
         st.info(
-            "Cuando el Excel de precios incluya compras de este "
-            "material, aquí aparecerán sus indicadores, evolución "
-            "histórica y detalle de órdenes de compra."
+            "Cuando existan compras registradas, se mostrarán "
+            "los indicadores, el gráfico histórico y el detalle."
         )
 
     else:
@@ -861,10 +753,7 @@ else:
 
         a, b, c, d = st.columns(4)
 
-        a.metric(
-            "Registros de compra",
-            len(detalle)
-        )
+        a.metric("Registros de compra", len(detalle))
 
         b.metric(
             "Primera contabilización",
@@ -882,32 +771,27 @@ else:
         )
 
         # ====================================================
-        # 18. EVOLUCIÓN DE PRECIOS
+        # 18. GRÁFICO HISTÓRICO
         # ====================================================
 
         st.divider()
 
-        st.subheader(
-            "Evolución histórica de precios"
-        )
+        st.subheader("Evolución histórica de precios")
 
         fig = px.line(
             detalle,
             x="Fecha",
             y="Precio unitario",
-            color="Moneda análisis",
             markers=True,
-            hover_data={
-                "Pedido": True,
-                "Nombre proveedor": True,
-                "Cantidad": True,
-                "Precio unitario": ":,.2f",
-                "Fecha": "|%d-%m-%Y"
-            },
+            hover_data=[
+                "Pedido",
+                "Nombre proveedor",
+                "Cantidad",
+                "Precio unitario"
+            ],
             labels={
                 "Fecha": "Fecha de contabilización",
-                "Precio unitario": "Precio unitario CLP",
-                "Moneda análisis": "Clasificación"
+                "Precio unitario": "Precio unitario CLP"
             }
         )
 
@@ -921,8 +805,7 @@ else:
             plot_bgcolor="white",
             paper_bgcolor="white",
             xaxis_title="Fecha de contabilización",
-            yaxis_title="Precio unitario CLP",
-            hovermode="closest"
+            yaxis_title="Precio unitario CLP"
         )
 
         st.plotly_chart(
@@ -931,18 +814,16 @@ else:
         )
 
         # ====================================================
-        # 19. DETALLE DE ÓRDENES
+        # 19. DETALLE DE ÓRDENES DE COMPRA
         # ====================================================
 
         st.divider()
 
-        st.subheader(
-            "Detalle de órdenes de compra"
-        )
+        st.subheader("Detalle de órdenes de compra")
 
         columnas = [
             "Material",
-            "Descripción SAP",
+            "Descripción",
             "Pedido",
             "Fecha",
             "Cantidad",
@@ -959,7 +840,7 @@ else:
         tabla = tabla.rename(
             columns={
                 "Material": "Código material",
-                "Descripción SAP": "Materia prima",
+                "Descripción": "Materia prima",
                 "Pedido": "N.º de OC",
                 "Fecha": "Fecha contabilización",
                 "Cantidad": "Cantidad recibida",
@@ -997,7 +878,7 @@ else:
 
 
 # ============================================================
-# 20. CATÁLOGO SIN COMPRAS
+# 20. MATERIAS PRIMAS SIN COMPRAS
 # ============================================================
 
 with st.expander(
@@ -1031,7 +912,7 @@ with st.expander(
 
 
 # ============================================================
-# 21. PIE DE PÁGINA
+# 21. PIE
 # ============================================================
 
 st.markdown(
