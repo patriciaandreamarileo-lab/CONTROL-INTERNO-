@@ -288,19 +288,32 @@ config = PLANTAS[planta]
 centro = config["centro"]
 
 
-
 # =========================================================
-# 7. ENCABEZADO DE PLANTA
+# 7. ENCABEZADO DE PLANTA CON COLOR DINÁMICO
 # =========================================================
 
+color_planta = PLANTAS = {
+    "Río Loa": {
+        "centro": "E024",
+        "color": "#26834A"
+    },
+    "Prillex": {
+        "centro": "E002",
+        "color": "#E8BE32"
+    },
+    "Punta Teatinos": {
+        "centro": "E026",
+        "color": "#347CC5"
+    }
+}
 encabezado_html = (
-    f'<div style="background:linear-gradient(110deg,#26834A,#173B65);'
+    f'<div style="background:{color_planta};'
     f'padding:24px;border-radius:10px;margin:15px 0 25px 0;color:white;">'
     f'<div style="font-size:12px;font-weight:600;letter-spacing:1.5px;">'
     f'ANÁLISIS DE CONSUMO PROMEDIO</div>'
     f'<div style="font-size:29px;font-weight:700;margin-top:6px;">'
     f'{planta.upper()}</div>'
-    f'<div style="font-size:14px;color:#E2E8F0;margin-top:5px;">'
+    f'<div style="font-size:14px;color:white;margin-top:5px;">'
     f'Centro SAP: {centro}</div>'
     f'</div>'
 )
@@ -309,7 +322,6 @@ st.markdown(
     encabezado_html,
     unsafe_allow_html=True
 )
-
 
 # =========================================================
 # 8. LEER ARCHIVOS
