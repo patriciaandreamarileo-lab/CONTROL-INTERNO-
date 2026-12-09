@@ -1,112 +1,176 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import requests
-import base64
-import io
+import unicodedata
+
+from io import BytesIO
+
+from modules.navegacion import configurar_navegacion
+from modules.github_storage import descargar_archivo_github
 
 
-# ============================================================
-# CONFIGURACIÓN
-# ============================================================
+# =====================================================
+# 1. CONFIGURACIÓN GENERAL
+# =====================================================
 
 st.set_page_config(
     page_title="Evolución de precios",
     page_icon="📈",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-ARCHIVO_GITHUB = "data/Precios/precios.xlsx"
-HOJA_EXCEL = "Data"
+configurar_navegacion()
 
-CENTROS = {
-    "Río Loa": "E024",
-    "Prillex": "E002",
-    "Punta Teatinos": "E026"
-}
+RUTA_PRECIOS = "data/Precios/precios.xlsx"
+RUTA_MRP = "data/MRP/Planificacion_MRP.xlsm"
 
-COLORES = {
-    "Río Loa": "#26834A",
-    "Prillex": "#E5B923",
-    "Punta Teatinos": "#2675B8"
-}
-
-MESES = {
-    1: "Enero",
-    2: "Febrero",
-    3: "Marzo",
-    4: "Abril",
-    5: "Mayo",
-    6: "Junio",
-    7: "Julio",
-    8: "Agosto",
-    9: "Septiembre",
-    10: "Octubre",
-    11: "Noviembre",
-    12: "Diciembre"
+PLANTAS = {
+    "Río Loa": {
+        "centro": "E024",
+        "color": "#26834A",
+        "ubicacion": "Calama"
+    },
+    "Prillex": {
+        "centro": "E002",
+        "color": "#D5A91B",
+        "ubicacion": "Mejillones"
+    },
+    "Punta Teatinos": {
+        "centro": "E026",
+        "color": "#2675B8",
+        "ubicacion": "La Serena"
+    }
 }
 
 
-# ============================================================
-# ESTILOS
-# ============================================================
+# =====================================================
+# 2. ESTILOS
+# =====================================================
 
 st.markdown("""
 <style>
-    .titulo {
-        font-size: 30px;
-        font-weight: 700;
-        margin-bottom: 4px;
-    }
 
-    .subtitulo {
-        color: #777777;
-        font-size: 15px;
-        margin-bottom: 25px;
-    }
+.stApp {
+    background-color: #F4F7FB;
+}
 
-    .franja-planta {
-        padding: 14px;
-        border-radius: 8px;
-        color: white;
-        text-align: center;
-        font-size: 21px;
-        font-weight: bold;
-        margin-top: 12px;
-        margin-bottom: 25px;
-    }
+.plant-description {
+    color: #64748B;
+    font-size: 15px;
+    margin-bottom: 20px;
+}
 
-    .material-titulo {
-        font-size: 20px;
-        font-weight: 700;
-        margin-top: 15px;
-        margin-bottom: 5px;
-    }
+.plant-header {
+    padding: 25px;
+    border-radius: 12px;
+    margin-bottom: 25px;
+}
 
-    div.stButton > button {
-        width: 100%;
-        min-height: 45px;
-        font-weight: 700;
-        border-radius: 8px;
-    }
+.plant-header-label {
+    color: #E2E8F0;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+}
+
+.plant-header-title {
+    color: white;
+    font-size: 30px;
+    font-weight: 700;
+    margin-top: 5px;
+}
+
+.plant-header-subtitle {
+    color: #E2E8F0;
+    font-size: 15px;
+    margin-top: 5px;
+}
+
+.material-title {
+    font-size: 21px;
+    font-weight: 700;
+    margin-top: 15px;
+    margin-bottom: 5px;
+}
+
+div.stButton > button {
+    border-radius: 8px;
+    min-height: 45px;
+    font-weight: 700;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
 
-# ============================================================
-# FUNCIONES DE FORMATO
-# ============================================================
+# =====================================================
+# 3. FUNCIONES AUXILIARES
+# =====================================================
 
-def formato_clp(valor):
+def limpiar_texto(serie):
+
+    return (
+        serie
+        .fillna("")
+        .astype(str)
+        .str.strip()
+        .str.replace(r"\.0$", "", regex=True)
+    )
+
+
+def normalizar_codigo(valor):
+
     if pd.isna(valor):
-        return "-"
+        return ""
 
-    return "$" + f"{valor:,.0f}".replace(",", ".")
+    codigo = str(valor).strip()
+
+    if codigo.endswith(".0"):
+        codigo = codigo[:-2]
+
+    return codigo.upper()
+
+
+def normalizar_encabezado(valor):
+
+    texto = str(valor).strip().lower()
+
+    texto = unicodedata.normalize(
+        "NFKD",
+        texto
+    ).encode("ascii", "ignore").decode("ascii")
+
+    return " ".join(texto.split())
+
+
+def normalizar_material(valor):
+
+    if pd.isna(valor):
+        return ""
+
+    texto = str(valor).strip().upper()
+
+    texto = unicodedata.normalize(
+        "NFKD",
+        texto
+    ).encode("ascii", "ignore").decode("ascii")
+
+    return " ".join(texto.split())
+
+
+def convertir_numero(serie):
+
+    return pd.to_numeric(
+        serie,
+        errors="coerce"
+    )
 
 
 def formato_numero(valor, decimales=2):
+
     if pd.isna(valor):
-        return "-"
+        return "—"
 
     return (
         f"{valor:,.{decimales}f}"
@@ -116,506 +180,264 @@ def formato_numero(valor, decimales=2):
     )
 
 
-def normalizar_codigo(serie):
-    return (
-        serie.astype("string")
-        .str.strip()
-        .str.replace(r"\.0$", "", regex=True)
+def formato_clp(valor):
+
+    if pd.isna(valor):
+        return "—"
+
+    return "$" + f"{valor:,.0f}".replace(",", ".")
+
+
+def unir_codigos(valores):
+
+    codigos = set()
+
+    for valor in valores:
+
+        if pd.isna(valor):
+            continue
+
+        partes = str(valor).split("/")
+
+        for parte in partes:
+
+            codigo = parte.strip()
+
+            if codigo:
+                codigos.add(codigo)
+
+    return " / ".join(sorted(codigos))
+
+
+# =====================================================
+# 4. CARGAR ARCHIVO DE PRECIOS
+# =====================================================
+
+@st.cache_data(ttl=60)
+def cargar_precios():
+
+    contenido = descargar_archivo_github(
+        RUTA_PRECIOS
     )
 
+    if contenido is None:
 
-# ============================================================
-# CONEXIÓN CON GITHUB
-# ============================================================
-
-@st.cache_data(ttl=600, show_spinner=False)
-def descargar_excel_github():
-
-    token = st.secrets.get("GITHUB_TOKEN")
-
-    repositorio = st.secrets.get(
-        "GITHUB_REPO",
-        "patriciaandreamarileo-lab/CONTROL-INTERNO-"
-    )
-
-    rama = st.secrets.get(
-        "GITHUB_BRANCH",
-        "main"
-    )
-
-    if not token:
-        raise ValueError(
-            "No se encontró GITHUB_TOKEN en los Secrets de Streamlit."
+        raise Exception(
+            "No se encontró el archivo de precios en GitHub."
         )
-
-    url = (
-        f"https://api.github.com/repos/"
-        f"{repositorio}/contents/{ARCHIVO_GITHUB}"
-    )
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28"
-    }
-
-    respuesta = requests.get(
-        url,
-        headers=headers,
-        params={"ref": rama},
-        timeout=60
-    )
-
-    if respuesta.status_code == 404:
-        raise FileNotFoundError(
-            f"No se encontró {ARCHIVO_GITHUB} en GitHub. "
-            "Verifica que Administración esté guardando el archivo "
-            "con esa ruta y nombre."
-        )
-
-    respuesta.raise_for_status()
-
-    informacion = respuesta.json()
-
-    contenido = informacion.get("content")
-
-    if contenido:
-        return base64.b64decode(contenido)
-
-    # Alternativa para archivos grandes
-    url_descarga = informacion.get("download_url")
-
-    if not url_descarga:
-        raise ValueError(
-            "GitHub no entregó el contenido del archivo."
-        )
-
-    descarga = requests.get(
-        url_descarga,
-        headers=headers,
-        timeout=120
-    )
-
-    descarga.raise_for_status()
-
-    return descarga.content
-
-
-# ============================================================
-# LECTURA Y PREPARACIÓN DEL EXCEL
-# ============================================================
-
-def preparar_datos(contenido):
 
     df = pd.read_excel(
-        io.BytesIO(contenido),
-        sheet_name=HOJA_EXCEL
+        BytesIO(contenido),
+        sheet_name="Data",
+        engine="openpyxl"
     )
 
     df.columns = [
-        str(col).strip()
-        for col in df.columns
+        str(columna).strip()
+        for columna in df.columns
     ]
-
-    columnas_requeridas = [
-        "Material",
-        "Centro",
-        "Clase de movimiento",
-        "Ctd.en UM entrada",
-        "Descripción material",
-        "Pedido",
-        "Fecha contabiliz.",
-        "Moneda",
-        "Impte.mon.local",
-        "Proveedor"
-    ]
-
-    faltantes = [
-        col for col in columnas_requeridas
-        if col not in df.columns
-    ]
-
-    if faltantes:
-        raise ValueError(
-            "Faltan columnas en el Excel: "
-            + ", ".join(faltantes)
-        )
-
-    # Normalizar códigos
-    df["Material"] = normalizar_codigo(
-        df["Material"]
-    )
-
-    df["Centro"] = (
-        df["Centro"]
-        .astype("string")
-        .str.strip()
-        .str.upper()
-    )
-
-    df["OC"] = normalizar_codigo(
-        df["Pedido"]
-    )
-
-    df["Proveedor"] = normalizar_codigo(
-        df["Proveedor"]
-    )
-
-    # Conversión de datos numéricos
-    df["Movimiento"] = pd.to_numeric(
-        df["Clase de movimiento"],
-        errors="coerce"
-    )
-
-    df["Cantidad"] = pd.to_numeric(
-        df["Ctd.en UM entrada"],
-        errors="coerce"
-    )
-
-    df["Importe local"] = pd.to_numeric(
-        df["Impte.mon.local"],
-        errors="coerce"
-    )
-
-    # Fecha
-    df["Fecha"] = pd.to_datetime(
-        df["Fecha contabiliz."],
-        errors="coerce"
-    )
-
-    # Moneda original
-    df["Moneda"] = (
-        df["Moneda"]
-        .astype("string")
-        .str.strip()
-        .str.upper()
-    )
-
-    # Descripción
-    df["Descripción"] = (
-        df["Descripción material"]
-        .astype("string")
-        .str.strip()
-    )
-
-    # ========================================================
-    # FILTRAR MOVIMIENTOS
-    # ========================================================
-
-    # Solo movimientos 101
-    df = df[
-        df["Movimiento"] == 101
-    ].copy()
-
-    # Solo centros válidos
-    df = df[
-        df["Centro"].isin(CENTROS.values())
-    ].copy()
-
-    # Información fundamental
-    df = df.dropna(
-        subset=[
-            "Material",
-            "Centro",
-            "Fecha",
-            "Cantidad",
-            "OC"
-        ]
-    )
-
-    # Cantidades positivas
-    df = df[
-        df["Cantidad"] > 0
-    ].copy()
-
-    # ========================================================
-    # CÁLCULO DE PRECIOS EN CLP
-    # ========================================================
-
-    # Impte.mon.local corresponde al importe en moneda local.
-    # En este archivo los registros con moneda informada
-    # aparecen en CLP.
-    #
-    # Si en futuras cargas aparecen otras monedas, se utiliza
-    # el importe local informado por SAP para obtener el valor
-    # equivalente en CLP, sin inventar tipos de cambio.
-
-    df["Precio CLP"] = (
-        df["Importe local"] / df["Cantidad"]
-    )
-
-    # Se excluyen precios no válidos del análisis
-    df.loc[
-        (df["Importe local"] <= 0)
-        | (df["Precio CLP"] <= 0),
-        "Precio CLP"
-    ] = pd.NA
-
-    # Periodo mensual
-    df["Periodo"] = df["Fecha"].dt.to_period("M")
-
-    df["Mes"] = (
-        df["Fecha"].dt.month.map(MESES)
-        + " "
-        + df["Fecha"].dt.year.astype(str)
-    )
-
-    df["Orden mes"] = (
-        df["Fecha"].dt.year * 100
-        + df["Fecha"].dt.month
-    )
 
     return df
 
 
-# ============================================================
-# CÁLCULO DEL TOP 5
-# ============================================================
+# =====================================================
+# 5. CARGAR MAESTROS DEL MRP
+# =====================================================
 
-def calcular_top5(datos):
+@st.cache_data(ttl=60)
+def cargar_maestros_mrp():
 
-    validos = datos.dropna(
-        subset=["Precio CLP"]
-    ).copy()
+    contenido = descargar_archivo_github(
+        RUTA_MRP
+    )
 
-    resultados = []
+    if contenido is None:
 
-    for codigo, grupo in validos.groupby("Material"):
-
-        precio_minimo = grupo["Precio CLP"].min()
-        precio_maximo = grupo["Precio CLP"].max()
-
-        if precio_minimo <= 0:
-            continue
-
-        variacion = (
-            (precio_maximo - precio_minimo)
-            / precio_minimo
-        ) * 100
-
-        resultados.append({
-            "Material": codigo,
-            "Descripción": grupo["Descripción"].iloc[0],
-            "Precio mínimo": precio_minimo,
-            "Precio máximo": precio_maximo,
-            "Variación (%)": variacion,
-            "Número de compras": len(grupo)
-        })
-
-    if not resultados:
-        return pd.DataFrame()
-
-    resultado = pd.DataFrame(resultados)
-
-    return (
-        resultado
-        .sort_values(
-            "Variación (%)",
-            ascending=False
+        raise Exception(
+            "No se encontró el archivo MRP en GitHub."
         )
-        .head(5)
-        .reset_index(drop=True)
+
+    archivo = BytesIO(contenido)
+
+    excel = pd.ExcelFile(
+        archivo,
+        engine="openpyxl"
     )
 
+    hoja_encontrada = None
+    fila_encabezado = None
+    columnas_encontradas = {}
 
-# ============================================================
-# GRÁFICO DE EVOLUCIÓN MENSUAL
-# ============================================================
-
-def crear_grafico(datos):
-
-    datos = datos.dropna(
-        subset=["Precio CLP"]
-    ).copy()
-
-    if datos.empty:
-        return None
-
-    # Precio promedio ponderado mensual
-    mensual = (
-        datos.groupby(
-            ["Periodo", "Mes", "Orden mes"],
-            as_index=False
-        )
-        .agg(
-            Importe=("Importe local", "sum"),
-            Cantidad=("Cantidad", "sum"),
-            Compras=("OC", "count")
-        )
-    )
-
-    mensual["Precio mensual"] = (
-        mensual["Importe"] / mensual["Cantidad"]
-    )
-
-    mensual = mensual.sort_values(
-        "Orden mes"
-    )
-
-    fig = px.line(
-        mensual,
-        x="Mes",
-        y="Precio mensual",
-        markers=True,
-        custom_data=[
-            "Compras",
-            "Cantidad"
-        ],
-        labels={
-            "Mes": "Mes",
-            "Precio mensual": "Precio unitario promedio (CLP)"
-        }
-    )
-
-    fig.update_traces(
-        mode="lines+markers",
-        line=dict(width=3),
-        marker=dict(size=9),
-        hovertemplate=(
-            "<b>%{x}</b><br>"
-            "Precio promedio: $%{y:,.0f}<br>"
-            "Compras: %{customdata[0]}<br>"
-            "Cantidad: %{customdata[1]:,.2f}"
-            "<extra></extra>"
-        )
-    )
-
-    fig.update_layout(
-        height=390,
-        hovermode="x unified",
-        xaxis_title="Mes",
-        yaxis_title="Precio unitario (CLP)",
-        margin=dict(
-            l=20,
-            r=20,
-            t=35,
-            b=25
-        )
-    )
-
-    fig.update_yaxes(
-        tickformat="$,.0f"
-    )
-
-    return fig
-
-
-# ============================================================
-# TABLA DE ÓRDENES DE COMPRA
-# ============================================================
-
-def crear_tabla_compras(datos):
-
-    columnas = [
-        "Fecha",
-        "OC",
-        "Proveedor",
-        "Moneda",
-        "Cantidad",
-        "Importe local",
-        "Precio CLP"
+    columnas_necesarias = [
+        "acreedor",
+        "proveedor",
+        "material",
+        "descripcion del material"
     ]
 
-    tabla = datos[columnas].copy()
+    for nombre_hoja in excel.sheet_names:
 
-    tabla = tabla.rename(
-        columns={
-            "Fecha": "Fecha de contabilización",
-            "OC": "Orden de compra",
-            "Proveedor": "Código proveedor",
-            "Moneda": "Moneda original",
-            "Importe local": "Importe local (CLP)",
-            "Precio CLP": "Precio unitario (CLP)"
-        }
+        df_original = pd.read_excel(
+            excel,
+            sheet_name=nombre_hoja,
+            header=None
+        )
+
+        for i in range(len(df_original)):
+
+            encabezados = [
+                normalizar_encabezado(valor)
+                for valor in df_original.iloc[i].tolist()
+            ]
+
+            if all(
+                columna in encabezados
+                for columna in columnas_necesarias
+            ):
+
+                hoja_encontrada = nombre_hoja
+                fila_encabezado = i
+
+                columnas_encontradas = {
+                    columna: encabezados.index(columna)
+                    for columna in columnas_necesarias
+                }
+
+                break
+
+        if hoja_encontrada is not None:
+            break
+
+    if hoja_encontrada is None:
+
+        raise Exception(
+            "No se encontró en el MRP una hoja que contenga "
+            "Acreedor, Proveedor, Material y "
+            "Descripción del material."
+        )
+
+    df_original = pd.read_excel(
+        excel,
+        sheet_name=hoja_encontrada,
+        header=None
     )
 
-    tabla["Fecha de contabilización"] = (
-        tabla["Fecha de contabilización"]
-        .dt.strftime("%d-%m-%Y")
+    datos_mrp = df_original.iloc[
+        fila_encabezado + 1:
+    ].copy()
+
+    datos_mrp = datos_mrp[
+        [
+            columnas_encontradas["acreedor"],
+            columnas_encontradas["proveedor"],
+            columnas_encontradas["material"],
+            columnas_encontradas["descripcion del material"]
+        ]
+    ].copy()
+
+    datos_mrp.columns = [
+        "Acreedor",
+        "Proveedor",
+        "Material",
+        "Descripción MRP"
+    ]
+
+    datos_mrp["Acreedor"] = (
+        datos_mrp["Acreedor"]
+        .apply(normalizar_codigo)
     )
 
-    tabla["Cantidad"] = (
-        tabla["Cantidad"]
-        .apply(formato_numero)
+    datos_mrp["Proveedor"] = (
+        datos_mrp["Proveedor"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
     )
 
-    tabla["Importe local (CLP)"] = (
-        tabla["Importe local (CLP)"]
-        .apply(formato_clp)
+    datos_mrp["Material"] = (
+        datos_mrp["Material"]
+        .apply(normalizar_codigo)
     )
 
-    tabla["Precio unitario (CLP)"] = (
-        tabla["Precio unitario (CLP)"]
-        .apply(formato_clp)
+    datos_mrp["Descripción MRP"] = (
+        datos_mrp["Descripción MRP"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
     )
 
-    tabla = tabla.sort_values(
-        "Fecha de contabilización",
-        ascending=False
+    datos_mrp = datos_mrp[
+        (datos_mrp["Material"] != "")
+        & (datos_mrp["Descripción MRP"] != "")
+    ].copy()
+
+    maestro_proveedores = datos_mrp[
+        ["Acreedor", "Proveedor"]
+    ].copy()
+
+    maestro_proveedores = maestro_proveedores[
+        (maestro_proveedores["Acreedor"] != "")
+        & (maestro_proveedores["Proveedor"] != "")
+    ].drop_duplicates(
+        subset=["Acreedor"],
+        keep="first"
     )
 
-    return tabla
+    maestro_materiales = datos_mrp[
+        ["Material", "Descripción MRP"]
+    ].copy()
+
+    maestro_materiales = maestro_materiales.drop_duplicates(
+        subset=["Material"],
+        keep="first"
+    )
+
+    return maestro_proveedores, maestro_materiales
 
 
-# ============================================================
-# ENCABEZADO
-# ============================================================
+# =====================================================
+# 6. ENCABEZADO
+# =====================================================
+
+st.title("Evolución de precios")
 
 st.markdown(
-    '<div class="titulo">📈 Evolución de precios</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="subtitulo">'
-    'Análisis de variaciones y evolución mensual '
-    'de precios de materias primas por planta.'
+    '<div class="plant-description">'
+    'Análisis histórico de precios de compra de materias '
+    'primas de las plantas de Enaex Chile.'
     '</div>',
     unsafe_allow_html=True
 )
 
 
-# ============================================================
-# ACTUALIZAR INFORMACIÓN
-# ============================================================
+# =====================================================
+# 7. BOTÓN DE ACTUALIZACIÓN
+# =====================================================
 
 col_actualizar, col_estado = st.columns([1, 3])
 
 with col_actualizar:
 
     if st.button(
-        "🔄 Actualizar información",
+        "🔄 Actualizar datos",
         use_container_width=True
     ):
-        descargar_excel_github.clear()
+
+        st.cache_data.clear()
         st.rerun()
 
 
-# ============================================================
-# DESCARGAR ARCHIVO DESDE GITHUB
-# ============================================================
+# =====================================================
+# 8. CARGAR ARCHIVOS
+# =====================================================
 
 try:
 
-    with st.spinner(
-        "Cargando archivo de movimientos SAP desde GitHub..."
-    ):
+    datos_originales = cargar_precios()
 
-        contenido = descargar_excel_github()
-
-        datos = preparar_datos(contenido)
-
-except FileNotFoundError as error:
-
-    st.error(str(error))
-
-    st.info(
-        "Ingresa a Administración y verifica que el archivo "
-        "de movimientos SAP se haya guardado en "
-        "`data/Precios/precios.xlsx`."
+    maestro_proveedores, maestro_materiales = (
+        cargar_maestros_mrp()
     )
-
-    st.stop()
 
 except Exception as error:
 
@@ -623,32 +445,250 @@ except Exception as error:
         f"No fue posible cargar la información: {error}"
     )
 
-    st.info(
-        "Verifica los Secrets de GitHub y que el archivo "
-        "esté disponible en el repositorio."
+    st.stop()
+
+
+if datos_originales.empty:
+
+    st.error(
+        "El archivo de precios no contiene registros."
     )
 
     st.stop()
+
+
+# =====================================================
+# 9. VALIDAR COLUMNAS
+# =====================================================
+
+columnas_requeridas = [
+    "Material",
+    "Centro",
+    "Clase de movimiento",
+    "Fecha contabiliz.",
+    "Pedido",
+    "Moneda",
+    "Impte.mon.local",
+    "Ctd.en UM entrada",
+    "Proveedor"
+]
+
+faltantes = [
+    columna
+    for columna in columnas_requeridas
+    if columna not in datos_originales.columns
+]
+
+if faltantes:
+
+    st.error(
+        "Faltan columnas necesarias en el Excel de precios: "
+        + ", ".join(faltantes)
+    )
+
+    st.stop()
+
+
+# =====================================================
+# 10. PREPARAR DATOS GENERALES
+# =====================================================
+
+datos = datos_originales.copy()
+
+datos["Centro"] = (
+    limpiar_texto(datos["Centro"])
+    .str.upper()
+)
+
+datos["Material"] = (
+    datos["Material"]
+    .apply(normalizar_codigo)
+)
+
+datos["Codigo proveedor"] = (
+    datos["Proveedor"]
+    .apply(normalizar_codigo)
+)
+
+if "Descripción material" in datos.columns:
+
+    datos["Descripción Excel"] = limpiar_texto(
+        datos["Descripción material"]
+    )
+
+elif "Descripción del material" in datos.columns:
+
+    datos["Descripción Excel"] = limpiar_texto(
+        datos["Descripción del material"]
+    )
+
+else:
+
+    datos["Descripción Excel"] = ""
+
+
+datos["Pedido"] = limpiar_texto(
+    datos["Pedido"]
+)
+
+datos["Moneda"] = (
+    limpiar_texto(datos["Moneda"])
+    .str.upper()
+)
+
+datos["Fecha"] = pd.to_datetime(
+    datos["Fecha contabiliz."],
+    errors="coerce",
+    dayfirst=True
+)
+
+datos["Cantidad"] = convertir_numero(
+    datos["Ctd.en UM entrada"]
+)
+
+datos["Importe"] = convertir_numero(
+    datos["Impte.mon.local"]
+)
+
+datos["Clase de movimiento"] = convertir_numero(
+    datos["Clase de movimiento"]
+)
+
+
+# =====================================================
+# 11. CRUCE CON EL MAESTRO DE PROVEEDORES
+# =====================================================
+
+maestro_proveedores_limpio = maestro_proveedores.rename(
+    columns={
+        "Proveedor": "Nombre proveedor"
+    }
+).copy()
+
+datos = datos.merge(
+    maestro_proveedores_limpio,
+    left_on="Codigo proveedor",
+    right_on="Acreedor",
+    how="left"
+)
+
+proveedores_sin_match = (
+    datos.loc[
+        datos["Nombre proveedor"].isna(),
+        "Codigo proveedor"
+    ]
+    .drop_duplicates()
+    .tolist()
+)
+
+datos["Nombre proveedor"] = (
+    datos["Nombre proveedor"].fillna(
+        datos["Codigo proveedor"].apply(
+            lambda x: f"Proveedor no encontrado ({x})"
+        )
+    )
+)
+
+datos = datos.drop(
+    columns=["Acreedor"],
+    errors="ignore"
+)
+
+
+# =====================================================
+# 12. CRUCE CON EL MAESTRO DE MATERIALES
+# =====================================================
+
+datos = datos.merge(
+    maestro_materiales,
+    on="Material",
+    how="left"
+)
+
+datos["Descripción"] = (
+    datos["Descripción MRP"]
+    .fillna("")
+    .astype(str)
+    .str.strip()
+)
+
+datos.loc[
+    datos["Descripción"] == "",
+    "Descripción"
+] = datos.loc[
+    datos["Descripción"] == "",
+    "Descripción Excel"
+]
+
+datos = datos[
+    datos["Descripción"].astype(str).str.strip() != ""
+].copy()
+
+datos["Clave material"] = (
+    datos["Descripción"]
+    .apply(normalizar_material)
+)
+
+
+# =====================================================
+# 13. FILTRAR MOVIMIENTOS SAP
+# =====================================================
+
+# Se consideran únicamente movimientos de entrada 101.
+# Los movimientos 102 corresponden a anulaciones.
+
+datos = datos[
+    datos["Clase de movimiento"] == 101
+].copy()
+
+datos = datos.dropna(
+    subset=[
+        "Material",
+        "Centro",
+        "Fecha",
+        "Cantidad",
+        "Importe"
+    ]
+)
+
+datos = datos[
+    (datos["Cantidad"] > 0)
+    & (datos["Importe"] > 0)
+].copy()
 
 
 if datos.empty:
 
     st.warning(
-        "El archivo no contiene movimientos 101 válidos."
+        "No existen movimientos válidos para analizar."
     )
 
     st.stop()
 
 
-st.success(
-    f"Información cargada correctamente. "
-    f"{len(datos):,} registros de entrada disponibles."
+# =====================================================
+# 14. CALCULAR PRECIO UNITARIO EN CLP
+# =====================================================
+
+# Impte.mon.local representa el importe en moneda local
+# de SAP. Se utiliza para obtener el precio unitario en CLP.
+#
+# La moneda original se conserva como información de referencia.
+# No se inventan tipos de cambio.
+
+datos["Precio unitario CLP"] = (
+    datos["Importe"].abs()
+    / datos["Cantidad"].abs()
 )
 
+datos = datos[
+    datos["Precio unitario CLP"] > 0
+].copy()
 
-# ============================================================
-# SELECTOR DE PLANTA
-# ============================================================
+
+# =====================================================
+# 15. SELECCIÓN DE PLANTA
+# =====================================================
 
 st.divider()
 
@@ -660,48 +700,46 @@ if "planta_evolucion" not in st.session_state:
 col1, col2, col3 = st.columns(3)
 
 with col1:
+
     if st.button(
         "RÍO LOA",
-        key="planta_rio",
+        key="btn_rio_loa",
         use_container_width=True
     ):
+
         st.session_state["planta_evolucion"] = "Río Loa"
 
 with col2:
+
     if st.button(
         "PRILLEX",
-        key="planta_prillex",
+        key="btn_prillex",
         use_container_width=True
     ):
+
         st.session_state["planta_evolucion"] = "Prillex"
 
 with col3:
+
     if st.button(
         "PUNTA TEATINOS",
-        key="planta_punta",
+        key="btn_punta_teatinos",
         use_container_width=True
     ):
+
         st.session_state["planta_evolucion"] = "Punta Teatinos"
 
 
 planta = st.session_state["planta_evolucion"]
-centro = CENTROS[planta]
-color = COLORES[planta]
 
-st.markdown(
-    f"""
-    <div class="franja-planta"
-         style="background-color:{color};">
-        {planta.upper()}
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+centro = PLANTAS[planta]["centro"]
+color = PLANTAS[planta]["color"]
+ubicacion = PLANTAS[planta]["ubicacion"]
 
 
-# ============================================================
-# FILTRAR POR PLANTA
-# ============================================================
+# =====================================================
+# 16. FILTRAR INFORMACIÓN POR PLANTA
+# =====================================================
 
 datos_planta = datos[
     datos["Centro"] == centro
@@ -711,220 +749,675 @@ datos_planta = datos[
 if datos_planta.empty:
 
     st.warning(
-        f"No se encontraron movimientos para {planta}."
+        f"No se encontraron registros para {planta} "
+        f"(centro {centro})."
     )
 
     st.stop()
 
 
-# ============================================================
-# INDICADORES
-# ============================================================
+# =====================================================
+# 17. CONSOLIDAR MATERIALES Y ÓRDENES DE COMPRA
+# =====================================================
 
-total_materiales = datos_planta["Material"].nunique()
+agrupacion = [
+    "Clave material",
+    "Pedido",
+    "Codigo proveedor",
+    "Nombre proveedor"
+]
 
-total_ordenes = datos_planta["OC"].nunique()
+datos_precios = (
+    datos_planta
+    .groupby(
+        agrupacion,
+        dropna=False
+    )
+    .agg(
+        Fecha=("Fecha", "min"),
+        Cantidad=("Cantidad", "sum"),
+        Importe=("Importe", "sum"),
+        Codigos_material=("Material", unir_codigos),
+        Descripción=("Descripción", "first"),
+        Monedas=("Moneda", unir_codigos)
+    )
+    .reset_index()
+)
 
-total_registros = len(datos_planta)
+datos_precios["Precio unitario CLP"] = (
+    datos_precios["Importe"].abs()
+    / datos_precios["Cantidad"].abs()
+)
+
+datos_precios = datos_precios[
+    (datos_precios["Cantidad"] > 0)
+    & (datos_precios["Precio unitario CLP"] > 0)
+    & (datos_precios["Fecha"].notna())
+].copy()
+
+datos_precios = datos_precios.sort_values(
+    "Fecha"
+).reset_index(drop=True)
+
+
+if datos_precios.empty:
+
+    st.warning(
+        "No existen precios unitarios válidos para esta planta."
+    )
+
+    st.stop()
+
+
+# =====================================================
+# 18. ENCABEZADO DE PLANTA
+# =====================================================
+
+encabezado = f"""
+<div class="plant-header"
+     style="background:linear-gradient(110deg,{color},#173B65);">
+
+    <div class="plant-header-label">
+        ANÁLISIS INDIVIDUAL
+    </div>
+
+    <div class="plant-header-title">
+        {planta.upper()}
+    </div>
+
+    <div class="plant-header-subtitle">
+        {ubicacion} | Enaex Chile | Centro {centro}
+    </div>
+
+</div>
+"""
+
+st.markdown(
+    encabezado,
+    unsafe_allow_html=True
+)
+
+
+# =====================================================
+# 19. INDICADORES GENERALES
+# =====================================================
+
+total_materiales = datos_precios[
+    "Clave material"
+].nunique()
+
+total_ordenes = datos_precios[
+    "Pedido"
+].nunique()
+
+total_registros = len(datos_precios)
 
 k1, k2, k3 = st.columns(3)
 
 k1.metric(
     "Materias primas",
-    f"{total_materiales:,}".replace(",", ".")
+    total_materiales
 )
 
 k2.metric(
     "Órdenes de compra",
-    f"{total_ordenes:,}".replace(",", ".")
+    total_ordenes
 )
 
 k3.metric(
-    "Registros de entrada",
-    f"{total_registros:,}".replace(",", ".")
+    "Registros de compra",
+    total_registros
 )
 
 
-# ============================================================
-# TOP 5 MATERIAS PRIMAS
-# ============================================================
+# =====================================================
+# 20. TOP 5 MATERIAS PRIMAS CON MAYOR VARIACIÓN
+# =====================================================
 
 st.divider()
 
 st.subheader(
-    "Top 5 materias primas con mayor variación de precios"
+    "Top 5 materias primas con mayores variaciones de precios"
 )
 
-top5 = calcular_top5(datos_planta)
+st.markdown(
+    "Se identifican las materias primas que presentan "
+    "la mayor diferencia porcentual entre su precio mínimo "
+    "y máximo registrado."
+)
 
-if top5.empty:
+resultados_ranking = []
+
+ranking_base = datos_precios.sort_values(
+    "Fecha"
+).copy()
+
+for clave_material, grupo in ranking_base.groupby(
+    "Clave material"
+):
+
+    grupo = grupo.sort_values("Fecha")
+
+    if len(grupo) < 2:
+        continue
+
+    precio_minimo = grupo["Precio unitario CLP"].min()
+    precio_maximo = grupo["Precio unitario CLP"].max()
+
+    if precio_minimo <= 0:
+        continue
+
+    variacion = (
+        (precio_maximo - precio_minimo)
+        / precio_minimo
+    ) * 100
+
+    resultados_ranking.append({
+
+        "Clave material": clave_material,
+
+        "Código(s)": unir_codigos(
+            grupo["Codigos_material"]
+        ),
+
+        "Materia prima": grupo["Descripción"].iloc[0],
+
+        "Precio mínimo": precio_minimo,
+
+        "Precio máximo": precio_maximo,
+
+        "Variación (%)": variacion,
+
+        "Número de compras": len(grupo)
+
+    })
+
+
+ranking = pd.DataFrame(resultados_ranking)
+
+if not ranking.empty:
+
+    ranking = ranking.sort_values(
+        "Variación (%)",
+        ascending=False
+    ).head(5).copy()
+
+    tabla_ranking = ranking.copy()
+
+    tabla_ranking.insert(
+        0,
+        "N°",
+        range(1, len(tabla_ranking) + 1)
+    )
+
+    tabla_ranking["Precio mínimo"] = (
+        tabla_ranking["Precio mínimo"]
+        .apply(formato_clp)
+    )
+
+    tabla_ranking["Precio máximo"] = (
+        tabla_ranking["Precio máximo"]
+        .apply(formato_clp)
+    )
+
+    tabla_ranking["Variación (%)"] = (
+        tabla_ranking["Variación (%)"]
+        .apply(lambda x: f"{x:.2f}%")
+    )
+
+    tabla_ranking = tabla_ranking[
+        [
+            "N°",
+            "Código(s)",
+            "Materia prima",
+            "Precio mínimo",
+            "Precio máximo",
+            "Variación (%)",
+            "Número de compras"
+        ]
+    ]
+
+    st.dataframe(
+        tabla_ranking,
+        use_container_width=True,
+        hide_index=True
+    )
+
+else:
+
+    st.info(
+        "No hay suficientes registros para calcular "
+        "variaciones de precios."
+    )
+
+
+# =====================================================
+# 21. BUSCADOR Y SELECTOR DE MATERIAS PRIMAS
+# =====================================================
+
+st.divider()
+
+st.subheader(
+    "Análisis individual de materias primas"
+)
+
+st.markdown(
+    "Busca una materia prima por su código o nombre "
+    "para consultar la evolución de sus precios."
+)
+
+catalogo = (
+    datos_precios
+    .groupby(
+        "Clave material",
+        as_index=False
+    )
+    .agg(
+        Descripción=("Descripción", "first"),
+        Codigos_material=("Codigos_material", unir_codigos)
+    )
+)
+
+catalogo = catalogo.sort_values(
+    "Descripción"
+).reset_index(drop=True)
+
+catalogo["Etiqueta"] = (
+    catalogo["Codigos_material"].astype(str)
+    + " -- "
+    + catalogo["Descripción"].astype(str)
+)
+
+col_busqueda, col_selector = st.columns([1, 2])
+
+with col_busqueda:
+
+    busqueda = st.text_input(
+        "Buscar",
+        placeholder="Buscar",
+        key=f"buscar_{centro}"
+    )
+
+catalogo_filtrado = catalogo.copy()
+
+if busqueda:
+
+    catalogo_filtrado = catalogo_filtrado[
+        catalogo_filtrado["Codigos_material"].str.contains(
+            busqueda,
+            case=False,
+            na=False,
+            regex=False
+        )
+        |
+        catalogo_filtrado["Descripción"].str.contains(
+            busqueda,
+            case=False,
+            na=False,
+            regex=False
+        )
+    ]
+
+if catalogo_filtrado.empty:
 
     st.warning(
-        "No existen precios válidos para calcular "
-        "la variación de precios de esta planta."
+        "No se encontraron materias primas con esa búsqueda."
     )
 
     st.stop()
 
+with col_selector:
 
-tabla_top = top5.copy()
+    seleccion = st.selectbox(
+        "Seleccionar materia prima",
+        catalogo_filtrado["Etiqueta"].tolist(),
+        key=f"selector_{centro}_{busqueda}"
+    )
 
-tabla_top.insert(
-    0,
-    "N°",
-    range(1, len(tabla_top) + 1)
+material_seleccionado = catalogo_filtrado[
+    catalogo_filtrado["Etiqueta"] == seleccion
+].iloc[0]
+
+clave_seleccionada = material_seleccionado[
+    "Clave material"
+]
+
+detalle = datos_precios[
+    datos_precios["Clave material"] == clave_seleccionada
+].copy()
+
+detalle = detalle.sort_values(
+    "Fecha"
+).reset_index(drop=True)
+
+st.markdown(
+    f"### {material_seleccionado['Descripción']}"
 )
 
-tabla_top["Precio mínimo"] = (
-    tabla_top["Precio mínimo"].apply(formato_clp)
+st.caption(
+    "Código(s) de material: "
+    + str(material_seleccionado["Codigos_material"])
 )
 
-tabla_top["Precio máximo"] = (
-    tabla_top["Precio máximo"].apply(formato_clp)
+
+# =====================================================
+# 22. INDICADORES DEL MATERIAL
+# =====================================================
+
+precio_minimo = detalle["Precio unitario CLP"].min()
+precio_maximo = detalle["Precio unitario CLP"].max()
+
+variacion_material = (
+    (precio_maximo - precio_minimo)
+    / precio_minimo
+) * 100 if precio_minimo > 0 else 0
+
+col1, col2, col3 = st.columns(3)
+
+col1.metric(
+    "Precio mínimo",
+    formato_clp(precio_minimo)
 )
 
-tabla_top["Variación (%)"] = (
-    tabla_top["Variación (%)"].apply(
-        lambda x: f"{x:.2f}%"
+col2.metric(
+    "Precio máximo",
+    formato_clp(precio_maximo)
+)
+
+col3.metric(
+    "Variación",
+    f"{variacion_material:.2f}%"
+)
+
+
+# =====================================================
+# 23. INFORMACIÓN DE COMPRAS
+# =====================================================
+
+col1, col2, col3 = st.columns(3)
+
+col1.metric(
+    "Órdenes de compra",
+    detalle["Pedido"].nunique()
+)
+
+col2.metric(
+    "Primer registro",
+    detalle["Fecha"].min().strftime("%d-%m-%Y")
+)
+
+col3.metric(
+    "Último registro",
+    detalle["Fecha"].max().strftime("%d-%m-%Y")
+)
+
+
+# =====================================================
+# 24. GRÁFICO DE EVOLUCIÓN MENSUAL
+# =====================================================
+
+st.divider()
+
+st.subheader(
+    "Evolución mensual de precios"
+)
+
+st.markdown(
+    "El gráfico presenta el precio promedio ponderado "
+    "de las compras registradas en cada mes."
+)
+
+detalle["Periodo"] = detalle["Fecha"].dt.to_period("M")
+
+mensual = (
+    detalle.groupby("Periodo", as_index=False)
+    .agg(
+        Importe=("Importe", "sum"),
+        Cantidad=("Cantidad", "sum"),
+        Compras=("Pedido", "count")
     )
 )
 
-tabla_top = tabla_top.rename(
-    columns={
-        "Material": "Código",
-        "Descripción": "Materia prima",
-        "Número de compras": "N° de compras"
+mensual["Precio mensual CLP"] = (
+    mensual["Importe"] / mensual["Cantidad"]
+)
+
+mensual["Fecha"] = mensual["Periodo"].dt.to_timestamp()
+
+mensual["Mes"] = (
+    mensual["Fecha"].dt.month.map({
+        1: "Enero",
+        2: "Febrero",
+        3: "Marzo",
+        4: "Abril",
+        5: "Mayo",
+        6: "Junio",
+        7: "Julio",
+        8: "Agosto",
+        9: "Septiembre",
+        10: "Octubre",
+        11: "Noviembre",
+        12: "Diciembre"
+    })
+    + " "
+    + mensual["Fecha"].dt.year.astype(str)
+)
+
+mensual = mensual.sort_values("Fecha")
+
+figura = px.line(
+    mensual,
+    x="Mes",
+    y="Precio mensual CLP",
+    markers=True,
+    custom_data=[
+        "Compras",
+        "Cantidad"
+    ],
+    labels={
+        "Mes": "Mes",
+        "Precio mensual CLP": "Precio unitario promedio (CLP)"
     }
 )
 
+figura.update_traces(
+    mode="lines+markers",
+    line=dict(
+        color=color,
+        width=3
+    ),
+    marker=dict(size=10),
+    hovertemplate=(
+        "<b>%{x}</b><br>"
+        "Precio promedio: $%{y:,.0f}<br>"
+        "Órdenes de compra: %{customdata[0]}<br>"
+        "Cantidad: %{customdata[1]:,.2f}"
+        "<extra></extra>"
+    )
+)
+
+figura.update_layout(
+    height=430,
+    plot_bgcolor="white",
+    paper_bgcolor="white",
+    font=dict(
+        family="Arial",
+        size=12,
+        color="#334155"
+    ),
+    hovermode="x unified",
+    showlegend=False,
+    margin=dict(
+        l=20,
+        r=20,
+        t=35,
+        b=30
+    ),
+    xaxis_title="Mes",
+    yaxis_title="Precio unitario promedio (CLP)"
+)
+
+figura.update_yaxes(
+    tickformat="$,.0f",
+    showgrid=True,
+    gridcolor="#E2E8F0"
+)
+
+figura.update_xaxes(
+    showgrid=False
+)
+
+st.plotly_chart(
+    figura,
+    use_container_width=True
+)
+
+
+# =====================================================
+# 25. TABLA DE DETALLE DE ÓRDENES DE COMPRA
+# =====================================================
+
+st.divider()
+
+st.subheader(
+    "Detalle de órdenes de compra"
+)
+
+st.markdown(
+    "A continuación se presentan los registros utilizados "
+    "para construir el gráfico de evolución de precios."
+)
+
+tabla_detalle = detalle[
+    [
+        "Codigos_material",
+        "Descripción",
+        "Pedido",
+        "Fecha",
+        "Precio unitario CLP",
+        "Monedas",
+        "Cantidad",
+        "Importe",
+        "Nombre proveedor"
+    ]
+].copy()
+
+tabla_detalle = tabla_detalle.rename(
+    columns={
+        "Codigos_material": "Código(s) de material",
+        "Descripción": "Nombre del material",
+        "Pedido": "N.º de OC",
+        "Fecha": "Fecha de contabilización",
+        "Precio unitario CLP": "Precio unitario (CLP)",
+        "Monedas": "Moneda original",
+        "Cantidad": "Cantidad",
+        "Importe": "Importe local (CLP)",
+        "Nombre proveedor": "Proveedor"
+    }
+)
+
+tabla_detalle = tabla_detalle.sort_values(
+    "Fecha de contabilización",
+    ascending=True
+)
+
+tabla_detalle["Fecha de contabilización"] = (
+    tabla_detalle["Fecha de contabilización"]
+    .dt.strftime("%d-%m-%Y")
+)
+
+tabla_detalle["Precio unitario (CLP)"] = (
+    tabla_detalle["Precio unitario (CLP)"]
+    .apply(formato_clp)
+)
+
+tabla_detalle["Importe local (CLP)"] = (
+    tabla_detalle["Importe local (CLP)"]
+    .apply(formato_clp)
+)
+
+tabla_detalle["Cantidad"] = (
+    tabla_detalle["Cantidad"]
+    .apply(lambda x: formato_numero(x, 2))
+)
+
 st.dataframe(
-    tabla_top,
+    tabla_detalle,
     use_container_width=True,
     hide_index=True
 )
 
 
-# ============================================================
-# GRÁFICOS Y TABLAS INDIVIDUALES
-# ============================================================
+# =====================================================
+# 26. DESCARGAR DETALLE
+# =====================================================
 
-st.divider()
+csv = tabla_detalle.to_csv(
+    index=False
+).encode("utf-8-sig")
 
-st.subheader(
-    "Evolución mensual de las materias primas"
+st.download_button(
+    label="⬇️ Descargar detalle de órdenes de compra",
+    data=csv,
+    file_name=f"evolucion_precios_{centro}_{clave_seleccionada}.csv",
+    mime="text/csv"
 )
 
-st.caption(
-    "Cada gráfico muestra el precio promedio ponderado mensual "
-    "de las compras registradas. Los puntos representan los meses "
-    "con información disponible."
+
+# =====================================================
+# 27. PROVEEDORES SIN COINCIDENCIA
+# =====================================================
+
+proveedores_planta_sin_match = (
+    datos_planta.loc[
+        datos_planta["Nombre proveedor"].str.startswith(
+            "Proveedor no encontrado",
+            na=False
+        ),
+        ["Codigo proveedor"]
+    ]
+    .drop_duplicates()
 )
 
+if not proveedores_planta_sin_match.empty:
 
-for indice, fila in top5.iterrows():
+    with st.expander(
+        "Revisar códigos de proveedores sin coincidencia"
+    ):
 
-    codigo = fila["Material"]
-    descripcion = fila["Descripción"]
-
-    datos_material = datos_planta[
-        datos_planta["Material"] == codigo
-    ].copy()
-
-    datos_material = datos_material.sort_values(
-        "Fecha"
-    )
-
-    st.markdown(
-        f"""
-        <div class="material-titulo">
-            {indice + 1}. {descripcion}
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-    st.caption(
-        f"Código de material: {codigo}"
-    )
-
-    precio_minimo = fila["Precio mínimo"]
-    precio_maximo = fila["Precio máximo"]
-    variacion = fila["Variación (%)"]
-
-    a, b, c = st.columns(3)
-
-    a.metric(
-        "Precio mínimo",
-        formato_clp(precio_minimo)
-    )
-
-    b.metric(
-        "Precio máximo",
-        formato_clp(precio_maximo)
-    )
-
-    c.metric(
-        "Variación",
-        f"{variacion:.2f}%"
-    )
-
-    # Gráfico
-    grafico = crear_grafico(
-        datos_material
-    )
-
-    if grafico is not None:
-
-        st.plotly_chart(
-            grafico,
-            use_container_width=True
+        st.warning(
+            "Algunos códigos de proveedor del Excel de precios "
+            "no se encontraron en la columna Acreedor del MRP."
         )
 
-    else:
-
-        st.info(
-            "No hay precios válidos para construir el gráfico."
+        st.dataframe(
+            proveedores_planta_sin_match.rename(
+                columns={
+                    "Codigo proveedor":
+                    "Código de proveedor sin coincidencia"
+                }
+            ),
+            use_container_width=True,
+            hide_index=True
         )
 
-    # Tabla
-    st.markdown(
-        "**Detalle de órdenes de compra**"
-    )
 
-    tabla = crear_tabla_compras(
-        datos_material
-    )
+# =====================================================
+# 28. PIE DE PÁGINA
+# =====================================================
 
-    st.dataframe(
-        tabla,
-        use_container_width=True,
-        hide_index=True
-    )
-
-    # Descargar tabla individual
-    csv = tabla.to_csv(
-        index=False
-    ).encode("utf-8-sig")
-
-    st.download_button(
-        label="⬇️ Descargar detalle de compras",
-        data=csv,
-        file_name=f"compras_{centro}_{codigo}.csv",
-        mime="text/csv",
-        key=f"descargar_{centro}_{codigo}"
-    )
-
-    st.divider()
-
-
-# ============================================================
-# NOTA FINAL
-# ============================================================
-
-st.caption(
-    "Fuente: archivo de movimientos SAP almacenado en GitHub. "
-    "Se consideran movimientos 101 y se excluyen los movimientos 102. "
-    "La variación se calcula entre el precio unitario mínimo y máximo. "
-    "El importe local de SAP se utiliza para expresar los precios en CLP. "
-    "El proveedor se identifica mediante el código disponible en el Excel."
+st.markdown(
+    f"""
+    <div style="
+        text-align:center;
+        color:#8492A6;
+        font-size:12px;
+        margin-top:45px;
+        padding:15px;
+    ">
+        ENAEX CHILE | EVOLUCIÓN DE PRECIOS DE MATERIAS PRIMAS
+        | {planta.upper()}
+    </div>
+    """,
+    unsafe_allow_html=True
 )
