@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -229,47 +228,23 @@ def cargar_archivos_github():
     return mrp, sap
 
 
-
 # =========================================================
-# ENCABEZADO DE PLANTA
+# 5. ENCABEZADO PRINCIPAL
 # =========================================================
 
 st.markdown(
-    f"""
-    <div style="
-        background: linear-gradient(110deg, #26834A, #173B65);
-        padding: 24px;
-        border-radius: 10px;
-        margin: 15px 0 25px 0;
-        color: white;
-    ">
-        <div style="
-            font-size: 12px;
-            font-weight: 600;
-            letter-spacing: 1.5px;
-        ">
-            ANÁLISIS DE CONSUMO PROMEDIO
-        </div>
-
-        <div style="
-            font-size: 29px;
-            font-weight: 700;
-            margin-top: 6px;
-        ">
-            {planta.upper()}
-        </div>
-
-        <div style="
-            font-size: 14px;
-            color: #E2E8F0;
-            margin-top: 5px;
-        ">
-            Centro SAP: {centro}
-        </div>
-    </div>
-    """,
+    '<div class="page-title">CONSUMO PROMEDIO</div>',
     unsafe_allow_html=True
 )
+
+st.markdown("""
+<div class="page-description">
+Consulta el consumo histórico individual de cada materia prima,
+los movimientos registrados en SAP y las proyecciones de consumo
+de cada planta.
+</div>
+""", unsafe_allow_html=True)
+
 
 # =========================================================
 # 6. SELECCIÓN DE PLANTA
@@ -313,27 +288,50 @@ config = PLANTAS[planta]
 centro = config["centro"]
 
 
-st.markdown(f"""
-<div style="
-    background:{config['color']};
-    color:white;
-    padding:13px 18px;
-    border-radius:9px;
-    font-size:19px;
-    font-weight:750;
-    margin-top:15px;
-    margin-bottom:20px;
-">
-    {planta.upper()}
-    <span style="font-size:13px;font-weight:400;">
-        | Centro {centro}
-    </span>
-</div>
-""", unsafe_allow_html=True)
+# =========================================================
+# 7. ENCABEZADO DE PLANTA
+# =========================================================
+
+st.markdown(
+    f"""
+    <div style="
+        background: linear-gradient(110deg, #26834A, #173B65);
+        padding: 24px;
+        border-radius: 10px;
+        margin: 15px 0 25px 0;
+        color: white;
+    ">
+        <div style="
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 1.5px;
+        ">
+            ANÁLISIS DE CONSUMO PROMEDIO
+        </div>
+
+        <div style="
+            font-size: 29px;
+            font-weight: 700;
+            margin-top: 6px;
+        ">
+            {planta.upper()}
+        </div>
+
+        <div style="
+            font-size: 14px;
+            color: #E2E8F0;
+            margin-top: 5px;
+        ">
+            Centro SAP: {centro}
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True
+)
 
 
 # =========================================================
-# 7. LEER ARCHIVOS
+# 8. LEER ARCHIVOS
 # =========================================================
 
 try:
@@ -355,7 +353,7 @@ except Exception as e:
 
 
 # =========================================================
-# 8. IDENTIFICAR COLUMNAS DEL MRP
+# 9. IDENTIFICAR COLUMNAS DEL MRP
 # =========================================================
 
 try:
@@ -383,7 +381,7 @@ except KeyError as e:
 
 
 # =========================================================
-# 9. IDENTIFICAR COLUMNAS SAP
+# 10. IDENTIFICAR COLUMNAS SAP
 # =========================================================
 
 try:
@@ -415,7 +413,7 @@ except KeyError as e:
 
 
 # =========================================================
-# 10. NORMALIZAR MRP
+# 11. NORMALIZAR MRP
 # =========================================================
 
 mrp[col_mrp_centro] = (
@@ -456,7 +454,7 @@ mrp_planta = mrp_planta.drop_duplicates(
 
 
 # =========================================================
-# 11. NORMALIZAR SAP
+# 12. NORMALIZAR SAP
 # =========================================================
 
 sap[col_sap_centro] = (
@@ -516,7 +514,7 @@ sap["_mes"] = (
 
 
 # =========================================================
-# 12. INFORMACIÓN DE CONTROL SAP
+# 13. INFORMACIÓN DE CONTROL SAP
 # =========================================================
 
 cantidad_261 = int(
@@ -535,7 +533,7 @@ st.caption(
 
 
 # =========================================================
-# 13. CATÁLOGO DE MATERIAS PRIMAS
+# 14. CATÁLOGO DE MATERIAS PRIMAS
 # =========================================================
 
 # Catálogo de materiales activos del MRP.
@@ -603,7 +601,7 @@ if catalogo.empty:
 
 
 # =========================================================
-# 14. BARRA DE BÚSQUEDA
+# 15. BARRA DE BÚSQUEDA
 # =========================================================
 
 st.markdown(
@@ -648,7 +646,7 @@ if catalogo_filtrado.empty:
 
 
 # =========================================================
-# 15. BARRA DESPLEGABLE
+# 16. BARRA DESPLEGABLE
 # =========================================================
 
 catalogo_filtrado["Opción"] = (
@@ -689,7 +687,7 @@ descripcion_material = catalogo_filtrado.loc[
 
 
 # =========================================================
-# 16. MATERIAL SELECCIONADO
+# 17. MATERIAL SELECCIONADO
 # =========================================================
 
 st.markdown("**Materia prima seleccionada**")
@@ -700,7 +698,7 @@ st.info(
 
 
 # =========================================================
-# 17. FILTRAR SAP POR MATERIAL
+# 18. FILTRAR SAP POR MATERIAL
 # =========================================================
 
 sap_material = sap[
@@ -709,7 +707,7 @@ sap_material = sap[
 
 
 # =========================================================
-# 18. CONSUMO NETO POR MES
+# 19. CONSUMO NETO POR MES
 # =========================================================
 
 if not sap_material.empty:
@@ -778,7 +776,7 @@ else:
 
 
 # =========================================================
-# 19. STOCK ACTUAL INDIVIDUAL
+# 20. STOCK ACTUAL INDIVIDUAL
 # =========================================================
 
 stock_material = mrp_planta[
@@ -795,7 +793,7 @@ else:
 
 
 # =========================================================
-# 20. INDICADORES GENERALES
+# 21. INDICADORES GENERALES
 # =========================================================
 
 st.markdown(
@@ -840,7 +838,7 @@ with k3:
 
 
 # =========================================================
-# 21. GRÁFICO DE CONSUMO HISTÓRICO
+# 22. GRÁFICO DE CONSUMO HISTÓRICO
 # =========================================================
 
 st.markdown(
@@ -919,7 +917,7 @@ else:
 
 
 # =========================================================
-# 22. TABLA DE CONSUMO HISTÓRICO
+# 23. TABLA DE CONSUMO HISTÓRICO
 # =========================================================
 
 st.markdown(
@@ -1000,7 +998,7 @@ else:
 
 
 # =========================================================
-# 23. PROYECCIÓN DE CONSUMO
+# 24. PROYECCIÓN DE CONSUMO
 # =========================================================
 
 st.markdown(
@@ -1045,7 +1043,7 @@ if len(consumo_mensual) >= 3:
         ventana.append(promedio)
 
     # =====================================================
-    # 24. GRÁFICO REAL + PROYECTADO
+    # 25. GRÁFICO REAL + PROYECTADO
     # =====================================================
 
     fig_proyeccion = go.Figure()
@@ -1122,7 +1120,7 @@ if len(consumo_mensual) >= 3:
     )
 
     # =====================================================
-    # 25. TABLA DE PROYECCIÓN
+    # 26. TABLA DE PROYECCIÓN
     # =====================================================
 
     st.markdown(
@@ -1166,7 +1164,7 @@ else:
 
 
 # =========================================================
-# 26. INFORMACIÓN FINAL
+# 27. INFORMACIÓN FINAL
 # =========================================================
 
 st.divider()
