@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -10,13 +11,19 @@ from io import BytesIO
 # 1. CONFIGURACIÓN
 # =========================================================
 
+st.set_page_config(
+    page_title="Consumo promedio",
+    page_icon="📊",
+    layout="wide"
+)
+
 ARCHIVO_MRP = "data/MRP/Planificacion_MRP.xlsm"
 ARCHIVO_SAP = "data/Consumo_SAP/consumo_sap.xlsx"
 
 PLANTAS = {
     "Río Loa": {
         "centro": "E024",
-        "color": "#299653"
+        "color": "#26834A"
     },
     "Prillex": {
         "centro": "E002",
@@ -92,7 +99,6 @@ st.markdown("""
 # =========================================================
 
 def normalizar_columna(nombre):
-
     return " ".join(
         str(nombre).replace("\n", " ").split()
     ).strip().casefold()
@@ -123,7 +129,6 @@ def buscar_columna(df, alternativas):
 
 
 def normalizar_codigo(serie):
-
     return (
         serie.astype(str)
         .str.replace(r"\.0$", "", regex=True)
@@ -132,11 +137,7 @@ def normalizar_codigo(serie):
 
 
 def convertir_numero(serie):
-
-    return pd.to_numeric(
-        serie,
-        errors="coerce"
-    )
+    return pd.to_numeric(serie, errors="coerce")
 
 
 def convertir_bytes(archivo):
@@ -159,7 +160,6 @@ def convertir_bytes(archivo):
 
 
 def nombre_mes(fecha):
-
     return (
         MESES[fecha.month - 1].capitalize()
         + " "
@@ -198,16 +198,12 @@ def cargar_archivos_github():
     bytes_mrp = convertir_bytes(archivo_mrp)
     bytes_sap = convertir_bytes(archivo_sap)
 
-    # MRP: hoja NS, encabezados en fila 10 de Excel.
-
     mrp = pd.read_excel(
         BytesIO(bytes_mrp),
         sheet_name="NS",
         header=9,
         engine="openpyxl"
     )
-
-    # SAP: hoja Data.
 
     excel_sap = pd.ExcelFile(
         BytesIO(bytes_sap),
@@ -237,13 +233,16 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-st.markdown("""
-<div class="page-description">
-Consulta el consumo histórico individual de cada materia prima,
-los movimientos registrados en SAP y las proyecciones de consumo
-de cada planta.
-</div>
-""", unsafe_allow_html=True)
+st.markdown(
+    """
+    <div class="page-description">
+    Consulta el consumo histórico individual de cada materia prima,
+    los movimientos registrados en SAP y las proyecciones de consumo
+    de cada planta.
+    </div>
+    """,
+    unsafe_allow_html=True
+)
 
 
 # =========================================================
@@ -286,34 +285,25 @@ with col3:
 planta = st.session_state["planta_consumo"]
 config = PLANTAS[planta]
 centro = config["centro"]
+color_planta = config["color"]
 
 
 # =========================================================
 # 7. ENCABEZADO DE PLANTA CON COLOR DINÁMICO
 # =========================================================
 
-color_planta = PLANTAS = {
-    "Río Loa": {
-        "centro": "E024",
-        "color": "#26834A"
-    },
-    "Prillex": {
-        "centro": "E002",
-        "color": "#E8BE32"
-    },
-    "Punta Teatinos": {
-        "centro": "E026",
-        "color": "#347CC5"
-    }
-}
 encabezado_html = (
     f'<div style="background:{color_planta};'
-    f'padding:24px;border-radius:10px;margin:15px 0 25px 0;color:white;">'
-    f'<div style="font-size:12px;font-weight:600;letter-spacing:1.5px;">'
+    f'padding:24px;border-radius:10px;'
+    f'margin:15px 0 25px 0;color:white;">'
+    f'<div style="font-size:12px;font-weight:600;'
+    f'letter-spacing:1.5px;">'
     f'ANÁLISIS DE CONSUMO PROMEDIO</div>'
-    f'<div style="font-size:29px;font-weight:700;margin-top:6px;">'
+    f'<div style="font-size:29px;font-weight:700;'
+    f'margin-top:6px;">'
     f'{planta.upper()}</div>'
-    f'<div style="font-size:14px;color:white;margin-top:5px;">'
+    f'<div style="font-size:14px;color:white;'
+    f'margin-top:5px;">'
     f'Centro SAP: {centro}</div>'
     f'</div>'
 )
@@ -323,6 +313,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
+
 # =========================================================
 # 8. LEER ARCHIVOS
 # =========================================================
@@ -330,7 +321,6 @@ st.markdown(
 try:
 
     with st.spinner("Cargando archivos desde GitHub..."):
-
         mrp, sap = cargar_archivos_github()
 
 except Exception as e:
@@ -431,14 +421,10 @@ mrp["_activa"] = (
     .str.upper()
 )
 
-# Filtrar exclusivamente el centro seleccionado.
-
 mrp_planta = mrp[
     (mrp[col_mrp_centro] == centro)
     & (mrp["_activa"].isin(["SI", "SÍ"]))
 ].copy()
-
-# Una materia prima por código y centro.
 
 mrp_planta = mrp_planta.drop_duplicates(
     subset=["_material"],
@@ -474,8 +460,6 @@ sap["_fecha"] = pd.to_datetime(
     errors="coerce",
     dayfirst=True
 )
-
-# Filtrar por centro y movimientos.
 
 sap = sap[
     (sap[col_sap_centro] == centro)
@@ -529,8 +513,6 @@ st.caption(
 # 14. CATÁLOGO DE MATERIAS PRIMAS
 # =========================================================
 
-# Catálogo de materiales activos del MRP.
-
 catalogo_mrp = mrp_planta[
     ["_material", col_mrp_descripcion]
 ].copy()
@@ -539,8 +521,6 @@ catalogo_mrp.columns = [
     "Código",
     "Descripción MRP"
 ]
-
-# Catálogo de materiales registrados en SAP.
 
 catalogo_sap = (
     sap.groupby("_material")[col_sap_descripcion]
@@ -552,8 +532,6 @@ catalogo_sap.columns = [
     "Código",
     "Descripción SAP"
 ]
-
-# Unir ambas fuentes.
 
 catalogo = catalogo_mrp.merge(
     catalogo_sap,
@@ -657,9 +635,6 @@ mapa_codigos = dict(
     )
 )
 
-# La clave cambia cuando cambia la búsqueda.
-# Así se evita conservar una selección que ya no está filtrada.
-
 clave_selector = (
     f"selector_material_{centro}_{busqueda}"
 )
@@ -705,22 +680,6 @@ sap_material = sap[
 
 if not sap_material.empty:
 
-    # Se suman primero los movimientos con sus signos originales.
-    # 261 negativo y 262 positivo.
-    #
-    # Después se obtiene la magnitud positiva del consumo neto.
-    #
-    # No se suman los valores absolutos individuales porque
-    # eso contabilizaría incorrectamente las anulaciones.
-
-    detalle_mensual = (
-        sap_material.groupby(
-            ["_mes", "_movimiento"]
-        )["_cantidad_original"]
-        .agg(["sum", "count"])
-        .unstack(fill_value=0)
-    )
-
     consumo_neto_mensual = (
         sap_material.groupby("_mes")["_cantidad_original"]
         .sum()
@@ -745,8 +704,6 @@ if not sap_material.empty:
 
     consumo_mensual.index.name = "Mes"
 
-    # Consumo acumulado neto de todo el período.
-
     consumo_acumulado = abs(
         sap_material["_cantidad_original"].sum()
     )
@@ -755,9 +712,7 @@ if not sap_material.empty:
 
 else:
 
-    consumo_mensual = pd.Series(
-        dtype=float
-    )
+    consumo_mensual = pd.Series(dtype=float)
 
     consumo_mensual.index = pd.DatetimeIndex(
         [],
@@ -777,11 +732,8 @@ stock_material = mrp_planta[
 ]
 
 if not stock_material.empty:
-
     stock_actual = stock_material["_stock"].iloc[0]
-
 else:
-
     stock_actual = None
 
 
@@ -801,9 +753,7 @@ with k1:
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">Stock actual</div>
-        <div class="kpi-value">
-            {mostrar_numero(stock_actual)}
-        </div>
+        <div class="kpi-value">{mostrar_numero(stock_actual)}</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -812,9 +762,7 @@ with k2:
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">Consumo acumulado a la fecha</div>
-        <div class="kpi-value">
-            {mostrar_numero(consumo_acumulado)}
-        </div>
+        <div class="kpi-value">{mostrar_numero(consumo_acumulado)}</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -823,9 +771,7 @@ with k3:
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">Movimientos SAP (261 y 262)</div>
-        <div class="kpi-value">
-            {cantidad_movimientos:,}
-        </div>
+        <div class="kpi-value">{cantidad_movimientos:,}</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -857,12 +803,10 @@ if not consumo_mensual.empty:
             mode="lines+markers",
             name="Consumo real",
             line=dict(
-                color="#3478C9",
+                color=color_planta,
                 width=3
             ),
-            marker=dict(
-                size=8
-            ),
+            marker=dict(size=8),
             hovertemplate=(
                 "%{x|%B %Y}<br>"
                 "Consumo: %{y:,.2f}"
@@ -876,12 +820,7 @@ if not consumo_mensual.empty:
         xaxis_title="Mes",
         yaxis_title="Consumo",
         hovermode="x unified",
-        margin=dict(
-            t=25,
-            b=20,
-            l=15,
-            r=15
-        ),
+        margin=dict(t=25, b=20, l=15, r=15),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="white"
     )
@@ -936,9 +875,6 @@ if not consumo_mensual.empty:
             movimientos_mes["_movimiento"] == 262
         ]
 
-        # Magnitudes positivas para mostrar.
-        # La compensación ya se calculó en consumo.
-
         cantidad_261_mes = abs(
             mov_261["_cantidad_original"].sum()
         )
@@ -952,19 +888,12 @@ if not consumo_mensual.empty:
         )
 
         filas_tabla.append({
-
             "Mes": nombre_mes(fecha),
-
             "Movimientos 261": len(mov_261),
-
             "Cantidad 261": cantidad_261_mes,
-
             "Movimientos 262": len(mov_262),
-
             "Cantidad 262": cantidad_262_mes,
-
             "Consumo neto": neto
-
         })
 
     tabla_historica = pd.DataFrame(filas_tabla)
@@ -1002,7 +931,6 @@ st.markdown(
 if len(consumo_mensual) >= 3:
 
     valores_reales = consumo_mensual.tolist()
-
     fechas_reales = consumo_mensual.index.tolist()
 
     ventana = valores_reales[-3:].copy()
@@ -1012,10 +940,7 @@ if len(consumo_mensual) >= 3:
 
     for i in range(4):
 
-        # Promedio móvil de los tres últimos meses.
-
         promedio = sum(ventana[-3:]) / 3
-
         promedio = max(0, promedio)
 
         siguiente_fecha = (
@@ -1023,17 +948,11 @@ if len(consumo_mensual) >= 3:
             + pd.DateOffset(months=i + 1)
         )
 
-        proyeccion_fechas.append(
-            siguiente_fecha
-        )
-
-        proyeccion_valores.append(
-            promedio
-        )
-
-        # Incorporar el valor proyectado a la ventana.
+        proyeccion_fechas.append(siguiente_fecha)
+        proyeccion_valores.append(promedio)
 
         ventana.append(promedio)
+
 
     # =====================================================
     # 25. GRÁFICO REAL + PROYECTADO
@@ -1048,16 +967,12 @@ if len(consumo_mensual) >= 3:
             mode="lines+markers",
             name="Consumo real",
             line=dict(
-                color="#3478C9",
+                color=color_planta,
                 width=3
             ),
-            marker=dict(
-                size=8
-            )
+            marker=dict(size=8)
         )
     )
-
-    # La proyección parte del último dato real.
 
     fig_proyeccion.add_trace(
         go.Scatter(
@@ -1082,12 +997,7 @@ if len(consumo_mensual) >= 3:
         xaxis_title="Mes",
         yaxis_title="Consumo",
         hovermode="x unified",
-        margin=dict(
-            t=35,
-            b=20,
-            l=15,
-            r=15
-        ),
+        margin=dict(t=35, b=20, l=15, r=15),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="white",
         legend=dict(
@@ -1112,6 +1022,7 @@ if len(consumo_mensual) >= 3:
         config={"displayModeBar": False}
     )
 
+
     # =====================================================
     # 26. TABLA DE PROYECCIÓN
     # =====================================================
@@ -1122,14 +1033,11 @@ if len(consumo_mensual) >= 3:
     )
 
     tabla_proyeccion = pd.DataFrame({
-
         "Mes proyectado": [
             nombre_mes(fecha)
             for fecha in proyeccion_fechas
         ],
-
         "Consumo proyectado": proyeccion_valores
-
     })
 
     tabla_proyeccion["Consumo proyectado"] = (
