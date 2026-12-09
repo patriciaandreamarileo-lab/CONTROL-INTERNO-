@@ -150,50 +150,33 @@ centro = config["centro"]
 color_planta = config["color"]
 
 
+
 # =====================================================
 # 5. ENCABEZADO DE PLANTA CON DEGRADADO
 # =====================================================
 
-encabezado_html = f"""
-<div style="
-    background: linear-gradient(
-        110deg,
-        {color_planta} 0%,
-        #173B65 100%
-    );
-    color: white;
-    padding: 24px;
-    border-radius: 10px;
-    margin-top: 15px;
-    margin-bottom: 25px;
-">
+encabezado_html = (
+    f'<div style="background:linear-gradient(110deg, {color_planta} 0%, #173B65 100%);'
+    f'color:white;'
+    f'padding:24px;'
+    f'border-radius:10px;'
+    f'margin-top:15px;'
+    f'margin-bottom:25px;">'
 
-    <div style="
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 1.5px;
-    ">
-        ANÁLISIS POR PLANTA
-    </div>
+    f'<div style="font-size:12px;font-weight:600;letter-spacing:1.5px;">'
+    f'ANÁLISIS POR PLANTA'
+    f'</div>'
 
-    <div style="
-        font-size: 29px;
-        font-weight: 700;
-        margin-top: 6px;
-    ">
-        {planta_nombre.upper()}
-    </div>
+    f'<div style="font-size:29px;font-weight:700;margin-top:6px;">'
+    f'{planta_nombre.upper()}'
+    f'</div>'
 
-    <div style="
-        font-size: 14px;
-        color: white;
-        margin-top: 5px;
-    ">
-        Centro SAP: {centro}
-    </div>
+    f'<div style="font-size:14px;color:white;margin-top:5px;">'
+    f'Centro SAP: {centro}'
+    f'</div>'
 
-</div>
-"""
+    f'</div>'
+)
 
 st.markdown(
     encabezado_html,
