@@ -37,6 +37,10 @@ PLANTAS = {
     }
 }
 
+CENTROS_VALIDOS = [
+    info["centro"] for info in PLANTAS.values()
+]
+
 MESES = {
     1: "Enero",
     2: "Febrero",
@@ -190,6 +194,7 @@ def descargar_precios():
     )
 
     if contenido is None:
+
         raise FileNotFoundError(
             f"No se encontró {RUTA_PRECIOS} en GitHub."
         )
@@ -205,6 +210,7 @@ def descargar_mrp():
     )
 
     if contenido is None:
+
         raise FileNotFoundError(
             f"No se encontró {RUTA_MRP} en GitHub."
         )
@@ -338,7 +344,7 @@ def cargar_proveedores():
 
 
 # ============================================================
-# 7. PREPARAR MOVIMIENTOS SAP
+# 7. PREPARAR MOVIMIENTOS SAP 101 Y 102
 # ============================================================
 
 def preparar_movimientos(df):
@@ -387,20 +393,17 @@ def preparar_movimientos(df):
         .str.upper()
     )
 
-    # Se conservan ambos movimientos.
-    # No se eliminan las anulaciones ni sus signos.
+    # Incluir ambos movimientos.
 
     df = df[
         df["Movimiento"].isin([101, 102])
-        & df["Centro"].isin(
-            [info["centro"] for info in PLANTAS.values()]
-        )
+        & df["Centro"].isin(CENTROS_VALIDOS)
         & (df["Material"] != "")
     ].copy()
 
-    # Precio unitario individual.
-    # Se calcula con valores absolutos para que el precio
-    # de una reversa no aparezca como un precio negativo.
+    # Calcular precio unitario individual.
+    # Se utilizan valores absolutos para no mostrar
+    # precios unitarios negativos en las anulaciones.
 
     df["Precio unitario CLP"] = pd.NA
 
@@ -428,7 +431,7 @@ def preparar_movimientos(df):
 
 
 # ============================================================
-# 8. CRUZAR PROVEEDORES
+# 8. CRUZAR PROVEEDORES CON EL MRP
 # ============================================================
 
 def cruzar_proveedores(datos, proveedores):
@@ -441,7 +444,7 @@ def cruzar_proveedores(datos, proveedores):
         }
     )
 
-    # Primer cruce: centro + material + código proveedor.
+    # Primer cruce: centro + material + acreedor.
 
     datos = datos.merge(
         proveedores[
@@ -462,8 +465,7 @@ def cruzar_proveedores(datos, proveedores):
     )
 
     # Segundo cruce de respaldo:
-    # centro + acreedor, solamente si identifica
-    # un único nombre de proveedor en ese centro.
+    # centro + acreedor, solo si identifica un proveedor único.
 
     mapa_respaldo = (
         proveedores[
@@ -529,7 +531,7 @@ def cruzar_proveedores(datos, proveedores):
 
 
 # ============================================================
-# 9. CATÁLOGO DE MATERIAS PRIMAS DESDE EL EXCEL SAP
+# 9. CONSTRUIR CATÁLOGO DESDE EL EXCEL SAP
 # ============================================================
 
 def construir_catalogo(datos_originales):
@@ -558,14 +560,11 @@ def construir_catalogo(datos_originales):
         .str.strip()
     )
 
-    # El catálogo se construye desde TODOS los registros
-    # del Excel SAP, no desde los movimientos filtrados.
-    # Así no depende de que exista un precio válido.
+    # Se construye desde todos los registros SAP.
+    # No se exige tener precio ni movimiento específico.
 
     catalogo = catalogo[
-        catalogo["Centro"].isin(
-            [info["centro"] for info in PLANTAS.values()]
-        )
+        catalogo["Centro"].isin(CENTROS_VALIDOS)
         & (catalogo["Material"] != "")
     ].copy()
 
@@ -604,9 +603,6 @@ def calcular_precios_mensuales(datos):
 
     df = datos.copy()
 
-    # Para el análisis mensual se requieren fecha,
-    # cantidad e importe válidos.
-
     df = df.dropna(
         subset=[
             "Fecha",
@@ -622,8 +618,8 @@ def calcular_precios_mensuales(datos):
         df["Fecha"].dt.to_period("M")
     )
 
-    # Se suman importes y cantidades conservando signos.
-    # Las anulaciones 102 compensan las entradas 101.
+    # Agrupación mensual con nombres de columnas
+    # compatibles con la sintaxis de Python.
 
     mensual = (
         df.groupby(
@@ -636,12 +632,24 @@ def calcular_precios_mensuales(datos):
             dropna=False
         )
         .agg(
-            Importe neto=("Importe local", "sum"),
-            Cantidad neta=("Cantidad", "sum"),
+            Importe_neto=("Importe local", "sum"),
+            Cantidad_neta=("Cantidad", "sum"),
             Movimientos=("Movimiento", "count")
         )
         .reset_index()
     )
+
+    # Recuperar nombres legibles.
+
+    mensual = mensual.rename(
+        columns={
+            "Importe_neto": "Importe neto",
+            "Cantidad_neta": "Cantidad neta"
+        }
+    )
+
+    # Si las anulaciones compensan completamente
+    # la cantidad del mes, no existe precio mensual.
 
     mensual = mensual[
         mensual["Cantidad neta"].abs() > 0.000001
@@ -673,7 +681,7 @@ def calcular_precios_mensuales(datos):
 
 
 # ============================================================
-# 11. CALCULAR TOP 5 POR VARIACIÓN MÍNIMO-MÁXIMO
+# 11. TOP 5 POR VARIACIÓN DE PRECIOS
 # ============================================================
 
 def calcular_top5(mensual):
@@ -686,8 +694,6 @@ def calcular_top5(mensual):
     for material, grupo in mensual.groupby("Material"):
 
         grupo = grupo.sort_values("Fecha mes")
-
-        # Se necesitan al menos dos meses con precios válidos.
 
         if grupo["Precio CLP"].nunique() < 2:
             continue
@@ -830,13 +836,12 @@ def construir_tabla_compras(datos):
             "Descripción material": "Descripción",
             "Movimiento": "Movimiento SAP",
             "OC": "Orden de compra",
-            "Documento material": "Documento material",
             "Nombre proveedor": "Proveedor",
             "Cantidad": "Cantidad",
             "Un.medida de entrada": "Unidad de medida",
             "Precio unitario CLP": "Precio unitario CLP",
             "Moneda original": "Moneda",
-            "Importe local": "Importe local CLP",
+            "Importe local": "Importe local",
             "Almacén": "Almacén",
             "Lote": "Lote",
             "Referencia": "Referencia"
@@ -866,8 +871,8 @@ def construir_tabla_compras(datos):
         tabla["Precio unitario CLP"].apply(formato_clp)
     )
 
-    tabla["Importe local CLP"] = (
-        tabla["Importe local CLP"].apply(formato_clp)
+    tabla["Importe local"] = (
+        tabla["Importe local"].apply(formato_clp)
     )
 
     return tabla
@@ -1090,7 +1095,9 @@ k4.metric(
 # 21. DIAGNÓSTICO POR PLANTA
 # ============================================================
 
-with st.expander("Verificar materias primas y movimientos de las tres plantas"):
+with st.expander(
+    "Verificar materias primas y movimientos de las tres plantas"
+):
 
     filas = []
 
@@ -1291,7 +1298,7 @@ st.caption(
 
 
 # ============================================================
-# 25. INDICADORES DE PRECIO DEL MATERIAL
+# 25. INDICADORES DE PRECIO
 # ============================================================
 
 if mensual_material.empty:
