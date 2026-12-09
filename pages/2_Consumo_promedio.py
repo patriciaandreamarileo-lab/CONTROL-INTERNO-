@@ -282,44 +282,27 @@ except Exception as e:
     st.stop()
 
 
+
 # =====================================================
 # 7. IDENTIFICAR COLUMNAS SAP
 # =====================================================
 
 try:
-
     col_material = buscar_columna(sap, "Material")
-
     col_centro = buscar_columna(sap, "Centro")
-
-    col_movimiento = buscar_columna(
-        sap, "Clase de movimiento"
-    )
-
-    col_cantidad = buscar_columna(
-        sap, "Ctd.en UM entrada"
-    )
-
-    col_fecha = buscar_columna(
-        sap, "Fecha contabiliz."
-    )
-
-    col_descripcion = buscar_columna(
-        sap, "Descripción material"
-    )
-
-    col_um = buscar_columna(
-        sap, "Un.medida de entrada"
-    )
+    col_movimiento = buscar_columna(sap, "Clase de movimiento")
+    col_cantidad = buscar_columna(sap, "Ctd.en UM entrada")
+    col_fecha = buscar_columna(sap, "Fecha contabiliz.")
+    col_descripcion = buscar_columna(sap, "Descripción material")
+    col_um = buscar_columna(sap, "Un.medida de entrada")
 
 except KeyError as e:
-
-    st.error(f"Error en las columnas del archivo SAP: {e}")
+    st.error(f"Error identificando columnas SAP: {e}")
     st.stop()
 
 
 # =====================================================
-# 8. FILTRAR CENTRO Y MOVIMIENTOS 261 Y 262
+# 8. NORMALIZAR Y FILTRAR MOVIMIENTOS
 # =====================================================
 
 sap[col_centro] = (
@@ -329,34 +312,18 @@ sap[col_centro] = (
     .str.upper()
 )
 
-sap[col_movimiento] = (
-    sap[col_movimiento]
-    .astype(str)
-    .str.strip()
+# IMPORTANTE:
+# Excel entrega los movimientos como 261.0 y 262.0.
+# Convertimos a números antes de filtrar.
+
+sap["_movimiento"] = pd.to_numeric(
+    sap[col_movimiento],
+    errors="coerce"
 )
 
-sap = sap[
-    (sap[col_centro] == centro)
-    & (sap[col_movimiento].isin(["261", "262"]))
-].copy()
-
-
-if sap.empty:
-
-    st.warning(
-        f"No se encontraron movimientos 261 y 262 "
-        f"para el centro {centro}."
-    )
-
-    st.stop()
-
-
-# =====================================================
-# 9. PREPARAR CANTIDADES Y FECHAS
-# =====================================================
-
-sap["_cantidad_original"] = convertir_numero(
-    sap[col_cantidad]
+sap["_cantidad_original"] = pd.to_numeric(
+    sap[col_cantidad],
+    errors="coerce"
 )
 
 sap["_fecha"] = pd.to_datetime(
@@ -365,29 +332,34 @@ sap["_fecha"] = pd.to_datetime(
     dayfirst=True
 )
 
+sap = sap[
+    (sap[col_centro] == centro)
+    & (sap["_movimiento"].isin([261, 262]))
+].copy()
+
 sap = sap.dropna(
     subset=["_cantidad_original", "_fecha"]
 ).copy()
 
 
 if sap.empty:
-
     st.warning(
-        "No existen movimientos con cantidades y fechas válidas."
+        f"No se encontraron movimientos 261 y 262 "
+        f"para el centro {centro}."
     )
-
     st.stop()
 
 
-# Código de material como texto
+# =====================================================
+# 9. PREPARAR DATOS
+# =====================================================
 
 sap["_material"] = (
     sap[col_material]
     .astype(str)
+    .str.replace(r"\.0$", "", regex=True)
     .str.strip()
 )
-
-# Mes de contabilización
 
 sap["_mes"] = (
     sap["_fecha"]
@@ -395,6 +367,13 @@ sap["_mes"] = (
     .dt.to_timestamp()
 )
 
+# Mostrar información de control durante la validación
+
+st.caption(
+    f"Registros SAP encontrados: {len(sap):,} | "
+    f"Movimiento 261: {(sap['_movimiento'] == 261).sum():,} | "
+    f"Movimiento 262: {(sap['_movimiento'] == 262).sum():,}"
+)
 
 # =====================================================
 # 10. CALCULAR CONSUMO NETO
