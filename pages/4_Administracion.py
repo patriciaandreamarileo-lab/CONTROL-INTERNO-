@@ -3,7 +3,6 @@ import pandas as pd
 
 from modules.github_storage import (
     github_upload_file,
-    github_file_exists,
     github_file_info,
     github_check_connection
 )
@@ -21,8 +20,7 @@ import unicodedata
 ARCHIVOS = {
     "MRP": "data/MRP/Planificacion_MRP.xlsm",
     "Consumo SAP": "data/Consumo_SAP/consumo_sap.xlsx",
-    "Precios": "data/Precios/precios.xlsx",
-    "Órdenes de compra": "data/Ordenes_Compra/ordenes_compra.xlsx"
+    "Precios": "data/Precios/precios.xlsx"
 }
 
 
@@ -445,28 +443,7 @@ mostrar_carga(
 
 
 # =====================================================
-# 13. CARGA DE ÓRDENES DE COMPRA
-# =====================================================
-
-st.divider()
-
-st.markdown("### 🧾 Actualización de órdenes de compra")
-
-mostrar_carga(
-    titulo="Órdenes de compra",
-    descripcion=(
-        "Archivo con el detalle de las órdenes de compra, "
-        "materiales, fechas, posiciones, proveedores y monedas."
-    ),
-    ruta=ARCHIVOS["Órdenes de compra"],
-    extensiones=["xlsx", "xlsm"],
-    clave="ordenes",
-    mensaje="Actualización de órdenes de compra"
-)
-
-
-# =====================================================
-# 14. ESTADO REAL DE ARCHIVOS EN GITHUB
+# 13. ESTADO REAL DE ARCHIVOS EN GITHUB
 # =====================================================
 
 st.divider()
@@ -511,7 +488,7 @@ for nombre, ruta in ARCHIVOS.items():
 
 
 # =====================================================
-# 15. INFORMACIÓN FINAL
+# 14. INFORMACIÓN FINAL
 # =====================================================
 
 st.divider()
@@ -526,9 +503,8 @@ en la misma ruta.
 Las personas que ingresen al dashboard podrán consultar
 la última versión guardada.
 
-Las carpetas data/MRP, data/Consumo_SAP, data/Precios
-y data/Ordenes_Compra se crean automáticamente al guardar
-sus respectivos archivos.
+Las carpetas data/MRP, data/Consumo_SAP y data/Precios
+se crean automáticamente al guardar sus respectivos archivos.
 """)
 
 st.caption(
