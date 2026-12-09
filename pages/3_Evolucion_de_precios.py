@@ -6,7 +6,7 @@ import unicodedata
 from io import BytesIO
 
 from modules.navegacion import configurar_navegacion
-from modules.github_storage import descargar_archivo_github
+from modules.github_storage import github_download_file
 
 
 # =====================================================
@@ -210,20 +210,20 @@ def unir_codigos(valores):
 
 
 # =====================================================
-# 4. CARGAR ARCHIVO DE PRECIOS
+# 4. CARGAR ARCHIVO DE PRECIOS DESDE GITHUB
 # =====================================================
 
 @st.cache_data(ttl=60)
 def cargar_precios():
 
-    contenido = descargar_archivo_github(
+    contenido = github_download_file(
         RUTA_PRECIOS
     )
 
     if contenido is None:
 
         raise Exception(
-            "No se encontró el archivo de precios en GitHub."
+            f"No se encontró el archivo {RUTA_PRECIOS} en GitHub."
         )
 
     df = pd.read_excel(
@@ -247,14 +247,14 @@ def cargar_precios():
 @st.cache_data(ttl=60)
 def cargar_maestros_mrp():
 
-    contenido = descargar_archivo_github(
+    contenido = github_download_file(
         RUTA_MRP
     )
 
     if contenido is None:
 
         raise Exception(
-            "No se encontró el archivo MRP en GitHub."
+            f"No se encontró el archivo {RUTA_MRP} en GitHub."
         )
 
     archivo = BytesIO(contenido)
@@ -433,16 +433,23 @@ with col_actualizar:
 
 try:
 
-    datos_originales = cargar_precios()
+    with st.spinner("Cargando información desde GitHub..."):
 
-    maestro_proveedores, maestro_materiales = (
-        cargar_maestros_mrp()
-    )
+        datos_originales = cargar_precios()
+
+        maestro_proveedores, maestro_materiales = (
+            cargar_maestros_mrp()
+        )
 
 except Exception as error:
 
     st.error(
         f"No fue posible cargar la información: {error}"
+    )
+
+    st.info(
+        "Verifica que los archivos estén disponibles en GitHub "
+        "y que las rutas coincidan con las configuradas."
     )
 
     st.stop()
@@ -572,13 +579,9 @@ datos = datos.merge(
     how="left"
 )
 
-proveedores_sin_match = (
-    datos.loc[
-        datos["Nombre proveedor"].isna(),
-        "Codigo proveedor"
-    ]
-    .drop_duplicates()
-    .tolist()
+datos = datos.drop(
+    columns=["Acreedor"],
+    errors="ignore"
 )
 
 datos["Nombre proveedor"] = (
@@ -587,11 +590,6 @@ datos["Nombre proveedor"] = (
             lambda x: f"Proveedor no encontrado ({x})"
         )
     )
-)
-
-datos = datos.drop(
-    columns=["Acreedor"],
-    errors="ignore"
 )
 
 
@@ -670,11 +668,13 @@ if datos.empty:
 # 14. CALCULAR PRECIO UNITARIO EN CLP
 # =====================================================
 
-# Impte.mon.local representa el importe en moneda local
-# de SAP. Se utiliza para obtener el precio unitario en CLP.
+# Se utiliza Impte.mon.local, que corresponde al importe
+# en moneda local de SAP.
 #
-# La moneda original se conserva como información de referencia.
-# No se inventan tipos de cambio.
+# Para las operaciones de las plantas chilenas se utiliza
+# el importe local para expresar el precio unitario en CLP.
+#
+# La columna Moneda original se conserva para consulta.
 
 datos["Precio unitario CLP"] = (
     datos["Importe"].abs()
@@ -763,6 +763,7 @@ if datos_planta.empty:
 agrupacion = [
     "Clave material",
     "Pedido",
+    "Moneda",
     "Codigo proveedor",
     "Nombre proveedor"
 ]
@@ -778,8 +779,7 @@ datos_precios = (
         Cantidad=("Cantidad", "sum"),
         Importe=("Importe", "sum"),
         Codigos_material=("Material", unir_codigos),
-        Descripción=("Descripción", "first"),
-        Monedas=("Moneda", unir_codigos)
+        Descripción=("Descripción", "first")
     )
     .reset_index()
 )
@@ -898,13 +898,13 @@ for clave_material, grupo in ranking_base.groupby(
 
     grupo = grupo.sort_values("Fecha")
 
-    if len(grupo) < 2:
-        continue
-
     precio_minimo = grupo["Precio unitario CLP"].min()
     precio_maximo = grupo["Precio unitario CLP"].max()
 
     if precio_minimo <= 0:
+        continue
+
+    if precio_minimo == precio_maximo:
         continue
 
     variacion = (
@@ -1295,7 +1295,7 @@ tabla_detalle = detalle[
         "Pedido",
         "Fecha",
         "Precio unitario CLP",
-        "Monedas",
+        "Moneda",
         "Cantidad",
         "Importe",
         "Nombre proveedor"
@@ -1309,7 +1309,7 @@ tabla_detalle = tabla_detalle.rename(
         "Pedido": "N.º de OC",
         "Fecha": "Fecha de contabilización",
         "Precio unitario CLP": "Precio unitario (CLP)",
-        "Monedas": "Moneda original",
+        "Moneda": "Moneda original",
         "Cantidad": "Cantidad",
         "Importe": "Importe local (CLP)",
         "Nombre proveedor": "Proveedor"
