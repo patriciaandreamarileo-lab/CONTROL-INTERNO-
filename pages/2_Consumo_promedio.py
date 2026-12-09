@@ -1,19 +1,17 @@
+
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
 
 from modules.github_storage import github_download_file
-from modules.mrp_reader import leer_mrp
-
 from io import BytesIO
 
 
-# =====================================================
+# =========================================================
 # 1. CONFIGURACIÓN
-# =====================================================
+# =========================================================
 
 ARCHIVO_MRP = "data/MRP/Planificacion_MRP.xlsm"
-
 ARCHIVO_SAP = "data/Consumo_SAP/consumo_sap.xlsx"
 
 PLANTAS = {
@@ -31,11 +29,6 @@ PLANTAS = {
     }
 }
 
-COLORES = {
-    "real": "#3478C9",
-    "proyectado": "#E8A52B"
-}
-
 MESES = [
     "enero", "febrero", "marzo", "abril",
     "mayo", "junio", "julio", "agosto",
@@ -43,9 +36,9 @@ MESES = [
 ]
 
 
-# =====================================================
+# =========================================================
 # 2. ESTILOS
-# =====================================================
+# =========================================================
 
 st.markdown("""
 <style>
@@ -95,84 +88,9 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# =====================================================
-# 3. ENCABEZADO
-# =====================================================
-
-st.markdown(
-    '<div class="page-title">CONSUMO PROMEDIO</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown("""
-<div class="page-description">
-Consulta el consumo histórico de materias primas,
-los movimientos registrados en SAP y las proyecciones
-de consumo de cada planta.
-</div>
-""", unsafe_allow_html=True)
-
-
-# =====================================================
-# 4. SELECCIÓN DE PLANTA
-# =====================================================
-
-if "planta_consumo" not in st.session_state:
-    st.session_state.planta_consumo = "Río Loa"
-
-col1, col2, col3 = st.columns(3, gap="medium")
-
-with col1:
-    if st.button(
-        "RÍO LOA",
-        key="consumo_rio",
-        use_container_width=True
-    ):
-        st.session_state.planta_consumo = "Río Loa"
-
-with col2:
-    if st.button(
-        "PRILLEX",
-        key="consumo_prillex",
-        use_container_width=True
-    ):
-        st.session_state.planta_consumo = "Prillex"
-
-with col3:
-    if st.button(
-        "PUNTA TEATINOS",
-        key="consumo_teatinos",
-        use_container_width=True
-    ):
-        st.session_state.planta_consumo = "Punta Teatinos"
-
-
-planta = st.session_state.planta_consumo
-config = PLANTAS[planta]
-centro = config["centro"]
-
-st.markdown(f"""
-<div style="
-    background:{config['color']};
-    color:white;
-    padding:13px 18px;
-    border-radius:9px;
-    font-size:19px;
-    font-weight:750;
-    margin-top:15px;
-    margin-bottom:20px;
-">
-    {planta.upper()}
-    <span style="font-size:13px;font-weight:400;">
-        | Centro {centro}
-    </span>
-</div>
-""", unsafe_allow_html=True)
-
-
-# =====================================================
-# 5. FUNCIONES AUXILIARES
-# =====================================================
+# =========================================================
+# 3. FUNCIONES AUXILIARES
+# =========================================================
 
 def normalizar_columna(nombre):
 
@@ -181,18 +99,36 @@ def normalizar_columna(nombre):
     ).strip().casefold()
 
 
-def buscar_columna(df, nombre):
+def buscar_columna(df, alternativas):
 
-    buscado = normalizar_columna(nombre)
+    if isinstance(alternativas, str):
+        alternativas = [alternativas]
 
-    for columna in df.columns:
+    columnas = {
+        normalizar_columna(c): c
+        for c in df.columns
+    }
 
-        if normalizar_columna(columna) == buscado:
-            return columna
+    for nombre in alternativas:
+
+        buscado = normalizar_columna(nombre)
+
+        if buscado in columnas:
+            return columnas[buscado]
 
     raise KeyError(
-        f"No se encontró la columna '{nombre}'. "
-        f"Columnas disponibles: {list(df.columns)}"
+        f"No se encontró ninguna de estas columnas: "
+        f"{alternativas}. Columnas disponibles: "
+        f"{list(df.columns)}"
+    )
+
+
+def normalizar_codigo(serie):
+
+    return (
+        serie.astype(str)
+        .str.replace(r"\.0$", "", regex=True)
+        .str.strip()
     )
 
 
@@ -219,7 +155,7 @@ def convertir_bytes(archivo):
         return archivo.read()
 
     raise TypeError(
-        "El archivo descargado de GitHub no tiene un formato válido."
+        "El archivo descargado desde GitHub no es válido."
     )
 
 
@@ -232,186 +168,377 @@ def nombre_mes(fecha):
     )
 
 
-# =====================================================
-# 6. CARGAR ARCHIVOS
-# =====================================================
+def mostrar_numero(valor):
 
-@st.cache_data(ttl=60)
-def cargar_archivos():
+    if pd.isna(valor):
+        return "N/D"
+
+    return f"{valor:,.2f}"
+
+
+# =========================================================
+# 4. CARGA DE ARCHIVOS DESDE GITHUB
+# =========================================================
+
+@st.cache_data(ttl=60, show_spinner=False)
+def cargar_archivos_github():
 
     archivo_mrp = github_download_file(ARCHIVO_MRP)
-
     archivo_sap = github_download_file(ARCHIVO_SAP)
 
     if archivo_mrp is None:
         raise FileNotFoundError(
-            "No se encontró el archivo MRP en GitHub."
+            f"No se encontró {ARCHIVO_MRP} en GitHub."
         )
 
     if archivo_sap is None:
         raise FileNotFoundError(
-            "No se encontró el archivo de consumo SAP en GitHub."
+            f"No se encontró {ARCHIVO_SAP} en GitHub."
         )
 
-    contenido_mrp = convertir_bytes(archivo_mrp)
-    contenido_sap = convertir_bytes(archivo_sap)
+    bytes_mrp = convertir_bytes(archivo_mrp)
+    bytes_sap = convertir_bytes(archivo_sap)
 
-    datos_mrp = leer_mrp(contenido_mrp)
+    # MRP: hoja NS, encabezados en fila 10 de Excel.
 
-    datos_sap = pd.read_excel(
-        BytesIO(contenido_sap),
-        sheet_name=0
+    mrp = pd.read_excel(
+        BytesIO(bytes_mrp),
+        sheet_name="NS",
+        header=9,
+        engine="openpyxl"
     )
 
-    return datos_mrp, datos_sap
+    # SAP: hoja Data.
 
+    excel_sap = pd.ExcelFile(
+        BytesIO(bytes_sap),
+        engine="openpyxl"
+    )
+
+    hoja_sap = (
+        "Data"
+        if "Data" in excel_sap.sheet_names
+        else excel_sap.sheet_names[0]
+    )
+
+    sap = pd.read_excel(
+        excel_sap,
+        sheet_name=hoja_sap
+    )
+
+    return mrp, sap
+
+
+# =========================================================
+# 5. ENCABEZADO
+# =========================================================
+
+st.markdown(
+    '<div class="page-title">CONSUMO PROMEDIO</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown("""
+<div class="page-description">
+Consulta el consumo histórico individual de cada materia prima,
+los movimientos registrados en SAP y las proyecciones de consumo
+de cada planta.
+</div>
+""", unsafe_allow_html=True)
+
+
+# =========================================================
+# 6. SELECCIÓN DE PLANTA
+# =========================================================
+
+if "planta_consumo" not in st.session_state:
+    st.session_state["planta_consumo"] = "Río Loa"
+
+col1, col2, col3 = st.columns(3, gap="medium")
+
+with col1:
+
+    if st.button(
+        "RÍO LOA",
+        key="consumo_rio",
+        use_container_width=True
+    ):
+        st.session_state["planta_consumo"] = "Río Loa"
+
+with col2:
+
+    if st.button(
+        "PRILLEX",
+        key="consumo_prillex",
+        use_container_width=True
+    ):
+        st.session_state["planta_consumo"] = "Prillex"
+
+with col3:
+
+    if st.button(
+        "PUNTA TEATINOS",
+        key="consumo_teatinos",
+        use_container_width=True
+    ):
+        st.session_state["planta_consumo"] = "Punta Teatinos"
+
+
+planta = st.session_state["planta_consumo"]
+config = PLANTAS[planta]
+centro = config["centro"]
+
+
+st.markdown(f"""
+<div style="
+    background:{config['color']};
+    color:white;
+    padding:13px 18px;
+    border-radius:9px;
+    font-size:19px;
+    font-weight:750;
+    margin-top:15px;
+    margin-bottom:20px;
+">
+    {planta.upper()}
+    <span style="font-size:13px;font-weight:400;">
+        | Centro {centro}
+    </span>
+</div>
+""", unsafe_allow_html=True)
+
+
+# =========================================================
+# 7. LEER ARCHIVOS
+# =========================================================
 
 try:
 
-    datos_mrp, sap = cargar_archivos()
+    with st.spinner("Cargando archivos desde GitHub..."):
+
+        mrp, sap = cargar_archivos_github()
 
 except Exception as e:
 
     st.error(f"Error al cargar los archivos: {e}")
 
     st.info(
-        "Comprueba que los archivos MRP y SAP estén cargados "
-        "desde Administración en GitHub."
+        "Comprueba que los archivos estén guardados "
+        "correctamente en GitHub desde Administración."
     )
 
     st.stop()
 
 
-
-# =====================================================
-# 7. IDENTIFICAR COLUMNAS SAP
-# =====================================================
+# =========================================================
+# 8. IDENTIFICAR COLUMNAS DEL MRP
+# =========================================================
 
 try:
-    col_material = buscar_columna(sap, "Material")
-    col_centro = buscar_columna(sap, "Centro")
-    col_movimiento = buscar_columna(sap, "Clase de movimiento")
-    col_cantidad = buscar_columna(sap, "Ctd.en UM entrada")
-    col_fecha = buscar_columna(sap, "Fecha contabiliz.")
-    col_descripcion = buscar_columna(sap, "Descripción material")
-    col_um = buscar_columna(sap, "Un.medida de entrada")
+
+    col_mrp_centro = buscar_columna(mrp, "Centro")
+
+    col_mrp_material = buscar_columna(mrp, "Material")
+
+    col_mrp_descripcion = buscar_columna(
+        mrp, "Descripción del material"
+    )
+
+    col_mrp_stock = buscar_columna(
+        mrp, "Stock Actual"
+    )
+
+    col_mrp_activa = buscar_columna(
+        mrp, "MMPP Activa"
+    )
 
 except KeyError as e:
-    st.error(f"Error identificando columnas SAP: {e}")
+
+    st.error(f"Error leyendo la hoja NS del MRP: {e}")
     st.stop()
 
 
-# =====================================================
-# 8. NORMALIZAR Y FILTRAR MOVIMIENTOS
-# =====================================================
+# =========================================================
+# 9. IDENTIFICAR COLUMNAS SAP
+# =========================================================
 
-sap[col_centro] = (
-    sap[col_centro]
+try:
+
+    col_sap_material = buscar_columna(sap, "Material")
+
+    col_sap_centro = buscar_columna(sap, "Centro")
+
+    col_sap_movimiento = buscar_columna(
+        sap, "Clase de movimiento"
+    )
+
+    col_sap_cantidad = buscar_columna(
+        sap, "Ctd.en UM entrada"
+    )
+
+    col_sap_fecha = buscar_columna(
+        sap, "Fecha contabiliz."
+    )
+
+    col_sap_descripcion = buscar_columna(
+        sap, "Descripción material"
+    )
+
+except KeyError as e:
+
+    st.error(f"Error leyendo las columnas SAP: {e}")
+    st.stop()
+
+
+# =========================================================
+# 10. NORMALIZAR MRP
+# =========================================================
+
+mrp[col_mrp_centro] = (
+    mrp[col_mrp_centro]
     .astype(str)
     .str.strip()
     .str.upper()
 )
 
-# IMPORTANTE:
-# Excel entrega los movimientos como 261.0 y 262.0.
-# Convertimos a números antes de filtrar.
-
-sap["_movimiento"] = pd.to_numeric(
-    sap[col_movimiento],
-    errors="coerce"
+mrp["_material"] = normalizar_codigo(
+    mrp[col_mrp_material]
 )
 
-sap["_cantidad_original"] = pd.to_numeric(
-    sap[col_cantidad],
-    errors="coerce"
+mrp["_stock"] = convertir_numero(
+    mrp[col_mrp_stock]
+)
+
+mrp["_activa"] = (
+    mrp[col_mrp_activa]
+    .astype(str)
+    .str.strip()
+    .str.upper()
+)
+
+# Filtrar exclusivamente el centro seleccionado.
+
+mrp_planta = mrp[
+    (mrp[col_mrp_centro] == centro)
+    & (mrp["_activa"].isin(["SI", "SÍ"]))
+].copy()
+
+# Una materia prima por código y centro.
+
+mrp_planta = mrp_planta.drop_duplicates(
+    subset=["_material"],
+    keep="first"
+)
+
+
+# =========================================================
+# 11. NORMALIZAR SAP
+# =========================================================
+
+sap[col_sap_centro] = (
+    sap[col_sap_centro]
+    .astype(str)
+    .str.strip()
+    .str.upper()
+)
+
+sap["_material"] = normalizar_codigo(
+    sap[col_sap_material]
+)
+
+sap["_movimiento"] = convertir_numero(
+    sap[col_sap_movimiento]
+)
+
+sap["_cantidad_original"] = convertir_numero(
+    sap[col_sap_cantidad]
 )
 
 sap["_fecha"] = pd.to_datetime(
-    sap[col_fecha],
+    sap[col_sap_fecha],
     errors="coerce",
     dayfirst=True
 )
 
+# Filtrar por centro y movimientos.
+
 sap = sap[
-    (sap[col_centro] == centro)
+    (sap[col_sap_centro] == centro)
     & (sap["_movimiento"].isin([261, 262]))
 ].copy()
 
 sap = sap.dropna(
-    subset=["_cantidad_original", "_fecha"]
+    subset=[
+        "_material",
+        "_cantidad_original",
+        "_fecha"
+    ]
 ).copy()
 
-
 if sap.empty:
+
     st.warning(
         f"No se encontraron movimientos 261 y 262 "
         f"para el centro {centro}."
     )
+
     st.stop()
 
-
-
-# =====================================================
-# 9. PREPARAR CATÁLOGO DE MATERIAS PRIMAS
-# =====================================================
-
-ns = datos_mrp["NS"].copy()
-
-col_ns_centro = buscar_columna(ns, "Centro")
-col_ns_material = buscar_columna(ns, "Material")
-col_ns_stock = buscar_columna(ns, "Stock Actual")
-col_ns_activa = buscar_columna(ns, "MMPP Activa")
-
-col_ns_descripcion = buscar_columna(
-    ns, "Descripción del material"
+sap["_mes"] = (
+    sap["_fecha"]
+    .dt.to_period("M")
+    .dt.to_timestamp()
 )
 
-# Normalizar códigos para evitar diferencias de formato
 
-def normalizar_codigo(serie):
-    return (
-        serie.astype(str)
-        .str.replace(r"\.0$", "", regex=True)
-        .str.strip()
-    )
+# =========================================================
+# 12. INFORMACIÓN DE CONTROL SAP
+# =========================================================
 
-
-sap["_material"] = normalizar_codigo(sap[col_material])
-
-ns["_material"] = normalizar_codigo(ns[col_ns_material])
-
-ns[col_ns_centro] = (
-    ns[col_ns_centro]
-    .astype(str)
-    .str.strip()
-    .str.upper()
+cantidad_261 = int(
+    (sap["_movimiento"] == 261).sum()
 )
 
-# Filtrar MRP por centro
+cantidad_262 = int(
+    (sap["_movimiento"] == 262).sum()
+)
 
-ns_planta = ns[
-    ns[col_ns_centro] == centro
+st.caption(
+    f"Registros SAP encontrados: {len(sap):,} | "
+    f"Movimiento 261: {cantidad_261:,} | "
+    f"Movimiento 262: {cantidad_262:,}"
+)
+
+
+# =========================================================
+# 13. CATÁLOGO DE MATERIAS PRIMAS
+# =========================================================
+
+# Catálogo de materiales activos del MRP.
+
+catalogo_mrp = mrp_planta[
+    ["_material", col_mrp_descripcion]
 ].copy()
 
-# Catálogo SAP
+catalogo_mrp.columns = [
+    "Código",
+    "Descripción MRP"
+]
+
+# Catálogo de materiales registrados en SAP.
 
 catalogo_sap = (
-    sap.groupby("_material")[col_descripcion]
+    sap.groupby("_material")[col_sap_descripcion]
     .first()
     .reset_index()
 )
 
-catalogo_sap.columns = ["Código", "Descripción SAP"]
+catalogo_sap.columns = [
+    "Código",
+    "Descripción SAP"
+]
 
-# Catálogo MRP
-
-catalogo_mrp = (
-    ns_planta.groupby("_material")[col_ns_descripcion]
-    .first()
-    .reset_index()
-)
-
-catalogo_mrp.columns = ["Código", "Descripción MRP"]
+# Unir ambas fuentes.
 
 catalogo = catalogo_mrp.merge(
     catalogo_sap,
@@ -425,73 +552,53 @@ catalogo["Descripción"] = (
     .fillna("Sin descripción")
 )
 
+catalogo["Código"] = (
+    catalogo["Código"]
+    .astype(str)
+    .str.strip()
+)
+
 catalogo = catalogo[
-    catalogo["Código"].notna()
-    & (catalogo["Código"] != "")
-].drop_duplicates(subset=["Código"])
+    (catalogo["Código"] != "")
+    & (catalogo["Código"] != "nan")
+].drop_duplicates(
+    subset=["Código"]
+)
 
 catalogo = catalogo.sort_values(
     "Descripción"
-)
+).reset_index(drop=True)
+
+if catalogo.empty:
+
+    st.warning(
+        "No existen materias primas para el centro seleccionado."
+    )
+
+    st.stop()
 
 
-
-# =====================================================
-# 10. BUSCADOR Y SELECTOR DE MATERIA PRIMA
-# =====================================================
+# =========================================================
+# 14. BARRA DE BÚSQUEDA
+# =========================================================
 
 st.markdown(
     '<div class="section-heading">Seleccionar materia prima</div>',
     unsafe_allow_html=True
 )
 
-# Preparar catálogo
-
-opciones = catalogo["Código"].astype(str).tolist()
-
-mapa_descripciones = dict(
-    zip(
-        catalogo["Código"].astype(str),
-        catalogo["Descripción"].fillna("Sin descripción")
-    )
-)
-
-if not opciones:
-    st.warning(
-        "No se encontraron materias primas para esta planta."
-    )
-    st.stop()
-
-
-# Reiniciar selección al cambiar de planta
-
-if st.session_state.get("centro_consumo_anterior") != centro:
-
-    st.session_state["centro_consumo_anterior"] = centro
-
-    st.session_state["busqueda_material"] = ""
-
-    st.session_state["material_consumo"] = opciones[0]
-
-
-# =====================================================
-# BARRA 1: BUSCAR POR CÓDIGO O NOMBRE
-# =====================================================
-
 busqueda = st.text_input(
     "Buscar por código o nombre de materia prima",
     placeholder="Escribe el código o nombre de la materia prima...",
-    key="busqueda_material"
+    key=f"busqueda_material_{centro}"
 )
-
-# Filtrar por código o descripción
 
 if busqueda.strip():
 
     termino = busqueda.strip().casefold()
 
     catalogo_filtrado = catalogo[
-        catalogo["Código"].astype(str).str.casefold().str.contains(
+        catalogo["Código"].str.casefold().str.contains(
             termino,
             na=False
         )
@@ -507,22 +614,7 @@ else:
     catalogo_filtrado = catalogo.copy()
 
 
-opciones_filtradas = (
-    catalogo_filtrado["Código"]
-    .astype(str)
-    .tolist()
-)
-
-
-# =====================================================
-# BARRA 2: LISTA DESPLEGABLE
-# =====================================================
-
-st.markdown(
-    "**Seleccionar materia prima**"
-)
-
-if not opciones_filtradas:
+if catalogo_filtrado.empty:
 
     st.warning(
         "No se encontraron materias primas con ese código o nombre."
@@ -531,110 +623,99 @@ if not opciones_filtradas:
     st.stop()
 
 
-# Conservar selección si todavía está disponible
+# =========================================================
+# 15. BARRA DESPLEGABLE
+# =========================================================
 
-material_anterior = st.session_state.get(
-    "material_consumo"
+catalogo_filtrado["Opción"] = (
+    catalogo_filtrado["Código"]
+    + " -- "
+    + catalogo_filtrado["Descripción"].astype(str)
 )
 
-if material_anterior not in opciones_filtradas:
+opciones = catalogo_filtrado["Opción"].tolist()
 
-    material_anterior = opciones_filtradas[0]
-
-
-indice = opciones_filtradas.index(material_anterior)
-
-
-material_seleccionado = st.selectbox(
-    "Código -- Nombre de la materia prima",
-    options=opciones_filtradas,
-    index=indice,
-    format_func=lambda codigo: (
-        f"{codigo} -- {mapa_descripciones.get(codigo, 'Sin descripción')}"
-    ),
-    key="selector_material_consumo"
+mapa_codigos = dict(
+    zip(
+        catalogo_filtrado["Opción"],
+        catalogo_filtrado["Código"]
+    )
 )
 
-st.session_state["material_consumo"] = material_seleccionado
+# La clave cambia cuando cambia la búsqueda.
+# Así se evita conservar una selección que ya no está filtrada.
 
-
-# =====================================================
-# MOSTRAR MATERIAL SELECCIONADO
-# =====================================================
-
-descripcion_material = mapa_descripciones.get(
-    material_seleccionado,
-    "Sin descripción"
+clave_selector = (
+    f"selector_material_{centro}_{busqueda}"
 )
 
-st.markdown(f"""
-<div style="
-    background:#FFFFFF;
-    border:1px solid #DFE6ED;
-    border-radius:9px;
-    padding:15px;
-    margin-top:10px;
-">
-    <div style="color:#718096;font-size:12px;">
-        MATERIAL SELECCIONADO
-    </div>
+seleccion = st.selectbox(
+    "Seleccionar materia prima",
+    options=opciones,
+    index=0,
+    key=clave_selector
+)
 
-    <div style="
-        font-size:20px;
-        font-weight:750;
-        color:#173B59;
-    ">
-        {material_seleccionado}
-    </div>
+material_seleccionado = mapa_codigos[seleccion]
 
-    <div style="color:#64748B;">
-        {descripcion_material}
-    </div>
-</div>
-""", unsafe_allow_html=True)
+descripcion_material = catalogo_filtrado.loc[
+    catalogo_filtrado["Opción"] == seleccion,
+    "Descripción"
+].iloc[0]
 
-# =====================================================
-# 11. FILTRAR SAP POR MATERIAL SELECCIONADO
-# =====================================================
+
+# =========================================================
+# 16. MATERIAL SELECCIONADO
+# =========================================================
+
+st.markdown("**Materia prima seleccionada**")
+
+st.info(
+    f"**{material_seleccionado}** -- {descripcion_material}"
+)
+
+
+# =========================================================
+# 17. FILTRAR SAP POR MATERIAL
+# =========================================================
 
 sap_material = sap[
     sap["_material"] == material_seleccionado
 ].copy()
 
-# Los movimientos se mantienen separados
-# hasta calcular el consumo neto.
 
-if sap_material.empty:
+# =========================================================
+# 18. CONSUMO NETO POR MES
+# =========================================================
 
-    st.warning(
-        "Esta materia prima no tiene movimientos SAP "
-        "261 o 262 registrados para el centro seleccionado."
+if not sap_material.empty:
+
+    # Se suman primero los movimientos con sus signos originales.
+    # 261 negativo y 262 positivo.
+    #
+    # Después se obtiene la magnitud positiva del consumo neto.
+    #
+    # No se suman los valores absolutos individuales porque
+    # eso contabilizaría incorrectamente las anulaciones.
+
+    detalle_mensual = (
+        sap_material.groupby(
+            ["_mes", "_movimiento"]
+        )["_cantidad_original"]
+        .agg(["sum", "count"])
+        .unstack(fill_value=0)
     )
 
-    consumo_acumulado = 0
-    cantidad_movimientos = 0
-    historico = pd.Series(dtype=float)
-
-else:
-
-    # Consumo neto mensual por material
-    # 261 negativo y 262 positivo.
-
-    consumo_mensual = (
+    consumo_neto_mensual = (
         sap_material.groupby("_mes")["_cantidad_original"]
         .sum()
         .sort_index()
     )
 
-    # Mostrar consumo en positivo.
-    # Primero se compensan las anulaciones 262.
+    consumo_mensual = consumo_neto_mensual.abs()
 
-    historico = consumo_mensual.abs()
-
-    # Completar meses intermedios
-
-    fecha_inicio = historico.index.min()
-    fecha_final = historico.index.max()
+    fecha_inicio = consumo_mensual.index.min()
+    fecha_final = consumo_mensual.index.max()
 
     todos_los_meses = pd.date_range(
         start=fecha_inicio,
@@ -642,45 +723,56 @@ else:
         freq="MS"
     )
 
-    historico = historico.reindex(
+    consumo_mensual = consumo_mensual.reindex(
         todos_los_meses,
         fill_value=0
     )
 
-    historico.index.name = "Mes"
+    consumo_mensual.index.name = "Mes"
 
-    consumo_acumulado = historico.sum()
+    # Consumo acumulado neto de todo el período.
+
+    consumo_acumulado = abs(
+        sap_material["_cantidad_original"].sum()
+    )
 
     cantidad_movimientos = len(sap_material)
 
+else:
 
-# =====================================================
-# 12. STOCK ACTUAL DEL MATERIAL SELECCIONADO
-# =====================================================
+    consumo_mensual = pd.Series(
+        dtype=float
+    )
 
-stock_material = ns_planta[
-    ns_planta["_material"] == material_seleccionado
-].copy()
+    consumo_mensual.index = pd.DatetimeIndex(
+        [],
+        name="Mes"
+    )
 
-stock_material = stock_material.drop_duplicates(
-    subset=["_material"],
-    keep="first"
-)
+    consumo_acumulado = 0
+    cantidad_movimientos = 0
+
+
+# =========================================================
+# 19. STOCK ACTUAL INDIVIDUAL
+# =========================================================
+
+stock_material = mrp_planta[
+    mrp_planta["_material"] == material_seleccionado
+]
 
 if not stock_material.empty:
 
-    stock_actual = convertir_numero(
-        stock_material[col_ns_stock]
-    ).iloc[0]
+    stock_actual = stock_material["_stock"].iloc[0]
 
 else:
 
-    stock_actual = 0
+    stock_actual = None
 
 
-# =====================================================
-# 13. INDICADORES INDIVIDUALES
-# =====================================================
+# =========================================================
+# 20. INDICADORES GENERALES
+# =========================================================
 
 st.markdown(
     '<div class="section-heading">Indicadores generales</div>',
@@ -691,16 +783,12 @@ k1, k2, k3 = st.columns(3, gap="medium")
 
 with k1:
 
-    stock_texto = (
-        f"{stock_actual:,.2f}"
-        if pd.notna(stock_actual)
-        else "N/D"
-    )
-
     st.markdown(f"""
     <div class="kpi-card">
         <div class="kpi-label">Stock actual</div>
-        <div class="kpi-value">{stock_texto}</div>
+        <div class="kpi-value">
+            {mostrar_numero(stock_actual)}
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -710,7 +798,7 @@ with k2:
     <div class="kpi-card">
         <div class="kpi-label">Consumo acumulado a la fecha</div>
         <div class="kpi-value">
-            {consumo_acumulado:,.2f}
+            {mostrar_numero(consumo_acumulado)}
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -727,20 +815,23 @@ with k3:
     """, unsafe_allow_html=True)
 
 
-# =====================================================
-# 14. GRÁFICO HISTÓRICO INDIVIDUAL
-# =====================================================
+# =========================================================
+# 21. GRÁFICO DE CONSUMO HISTÓRICO
+# =========================================================
 
 st.markdown(
     '<div class="section-heading">Consumo histórico mensual</div>',
     unsafe_allow_html=True
 )
 
-if not historico.empty:
+if not consumo_mensual.empty:
 
-    historico_df = historico.reset_index()
+    historico_df = consumo_mensual.reset_index()
 
-    historico_df.columns = ["Fecha", "Consumo"]
+    historico_df.columns = [
+        "Fecha",
+        "Consumo"
+    ]
 
     fig_historico = go.Figure()
 
@@ -750,8 +841,13 @@ if not historico.empty:
             y=historico_df["Consumo"],
             mode="lines+markers",
             name="Consumo real",
-            line=dict(color="#3478C9", width=3),
-            marker=dict(size=8),
+            line=dict(
+                color="#3478C9",
+                width=3
+            ),
+            marker=dict(
+                size=8
+            ),
             hovertemplate=(
                 "%{x|%B %Y}<br>"
                 "Consumo: %{y:,.2f}"
@@ -765,7 +861,12 @@ if not historico.empty:
         xaxis_title="Mes",
         yaxis_title="Consumo",
         hovermode="x unified",
-        margin=dict(t=25, b=20, l=15, r=15),
+        margin=dict(
+            t=25,
+            b=20,
+            l=15,
+            r=15
+        ),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="white"
     )
@@ -789,31 +890,78 @@ if not historico.empty:
 else:
 
     st.info(
-        "No existen consumos históricos para esta materia prima."
+        "Esta materia prima no tiene movimientos SAP registrados."
     )
 
 
-# =====================================================
-# 15. TABLA DETALLADA DEL CONSUMO
-# =====================================================
+# =========================================================
+# 22. TABLA DE CONSUMO HISTÓRICO
+# =========================================================
 
 st.markdown(
     '<div class="section-heading">Detalle del consumo histórico</div>',
     unsafe_allow_html=True
 )
 
-if not historico.empty:
+if not consumo_mensual.empty:
 
-    tabla_historica = pd.DataFrame({
-        "Mes": [
-            nombre_mes(fecha)
-            for fecha in historico.index
-        ],
-        "Consumo": historico.values
-    })
+    filas_tabla = []
 
-    tabla_historica["Consumo"] = (
-        tabla_historica["Consumo"].round(2)
+    for fecha, consumo in consumo_mensual.items():
+
+        movimientos_mes = sap_material[
+            sap_material["_mes"] == fecha
+        ]
+
+        mov_261 = movimientos_mes[
+            movimientos_mes["_movimiento"] == 261
+        ]
+
+        mov_262 = movimientos_mes[
+            movimientos_mes["_movimiento"] == 262
+        ]
+
+        # Magnitudes positivas para mostrar.
+        # La compensación ya se calculó en consumo.
+
+        cantidad_261_mes = abs(
+            mov_261["_cantidad_original"].sum()
+        )
+
+        cantidad_262_mes = abs(
+            mov_262["_cantidad_original"].sum()
+        )
+
+        neto = abs(
+            movimientos_mes["_cantidad_original"].sum()
+        )
+
+        filas_tabla.append({
+
+            "Mes": nombre_mes(fecha),
+
+            "Movimientos 261": len(mov_261),
+
+            "Cantidad 261": cantidad_261_mes,
+
+            "Movimientos 262": len(mov_262),
+
+            "Cantidad 262": cantidad_262_mes,
+
+            "Consumo neto": neto
+
+        })
+
+    tabla_historica = pd.DataFrame(filas_tabla)
+
+    columnas_numericas = [
+        "Cantidad 261",
+        "Cantidad 262",
+        "Consumo neto"
+    ]
+
+    tabla_historica[columnas_numericas] = (
+        tabla_historica[columnas_numericas].round(2)
     )
 
     st.dataframe(
@@ -824,162 +972,194 @@ if not historico.empty:
 
 else:
 
-    st.info("No hay información para mostrar.")
+    st.info("No hay información histórica para mostrar.")
 
 
-# =====================================================
-# 16. PROYECCIÓN DE CONSUMO
-# =====================================================
+# =========================================================
+# 23. PROYECCIÓN DE CONSUMO
+# =========================================================
 
 st.markdown(
     '<div class="section-heading">Proyección de consumo</div>',
     unsafe_allow_html=True
 )
 
-if len(historico) > 0:
+if len(consumo_mensual) >= 3:
 
-    valores_reales = historico.tolist()
+    valores_reales = consumo_mensual.tolist()
 
-    fechas_reales = historico.index.tolist()
+    fechas_reales = consumo_mensual.index.tolist()
 
-    # Promedio móvil de los últimos tres meses
-    # Se requieren tres meses reales para proyectar.
+    ventana = valores_reales[-3:].copy()
 
-    if len(valores_reales) >= 3:
+    proyeccion_valores = []
+    proyeccion_fechas = []
 
-        ventana = valores_reales[-3:].copy()
+    for i in range(4):
 
-        proyeccion_valores = []
-        proyeccion_fechas = []
+        # Promedio móvil de los tres últimos meses.
 
-        for i in range(4):
+        promedio = sum(ventana[-3:]) / 3
 
-            promedio = sum(ventana[-3:]) / 3
+        promedio = max(0, promedio)
 
-            siguiente_fecha = (
-                fechas_reales[-1]
-                + pd.DateOffset(months=i + 1)
-            )
-
-            proyeccion_fechas.append(
-                siguiente_fecha
-            )
-
-            proyeccion_valores.append(
-                max(0, promedio)
-            )
-
-            ventana.append(max(0, promedio))
-
-        # Gráfico combinado
-
-        fig_proyeccion = go.Figure()
-
-        fig_proyeccion.add_trace(
-            go.Scatter(
-                x=fechas_reales,
-                y=valores_reales,
-                mode="lines+markers",
-                name="Consumo real",
-                line=dict(color="#3478C9", width=3),
-                marker=dict(size=8)
-            )
+        siguiente_fecha = (
+            fechas_reales[-1]
+            + pd.DateOffset(months=i + 1)
         )
 
-        fig_proyeccion.add_trace(
-            go.Scatter(
-                x=[fechas_reales[-1]] + proyeccion_fechas,
-                y=[valores_reales[-1]] + proyeccion_valores,
-                mode="lines+markers",
-                name="Consumo proyectado",
-                line=dict(
-                    color="#E8A52B",
-                    width=3,
-                    dash="dash"
-                ),
-                marker=dict(
-                    size=9,
-                    symbol="diamond"
-                )
+        proyeccion_fechas.append(
+            siguiente_fecha
+        )
+
+        proyeccion_valores.append(
+            promedio
+        )
+
+        # Incorporar el valor proyectado a la ventana.
+
+        ventana.append(promedio)
+
+    # =====================================================
+    # 24. GRÁFICO REAL + PROYECTADO
+    # =====================================================
+
+    fig_proyeccion = go.Figure()
+
+    fig_proyeccion.add_trace(
+        go.Scatter(
+            x=fechas_reales,
+            y=valores_reales,
+            mode="lines+markers",
+            name="Consumo real",
+            line=dict(
+                color="#3478C9",
+                width=3
+            ),
+            marker=dict(
+                size=8
             )
         )
+    )
 
-        fig_proyeccion.update_layout(
-            height=420,
-            xaxis_title="Mes",
-            yaxis_title="Consumo",
-            hovermode="x unified",
-            margin=dict(t=35, b=20, l=15, r=15),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="white"
+    # La proyección parte del último dato real.
+
+    fig_proyeccion.add_trace(
+        go.Scatter(
+            x=[fechas_reales[-1]] + proyeccion_fechas,
+            y=[valores_reales[-1]] + proyeccion_valores,
+            mode="lines+markers",
+            name="Consumo proyectado",
+            line=dict(
+                color="#E8A52B",
+                width=3,
+                dash="dash"
+            ),
+            marker=dict(
+                size=9,
+                symbol="diamond"
+            )
         )
+    )
 
-        fig_proyeccion.update_xaxes(
-            tickformat="%b %Y",
-            gridcolor="#E8EDF2"
+    fig_proyeccion.update_layout(
+        height=420,
+        xaxis_title="Mes",
+        yaxis_title="Consumo",
+        hovermode="x unified",
+        margin=dict(
+            t=35,
+            b=20,
+            l=15,
+            r=15
+        ),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="white",
+        legend=dict(
+            orientation="h",
+            y=1.12
         )
+    )
 
-        fig_proyeccion.update_yaxes(
-            rangemode="tozero",
-            gridcolor="#E8EDF2"
-        )
+    fig_proyeccion.update_xaxes(
+        tickformat="%b %Y",
+        gridcolor="#E8EDF2"
+    )
 
-        st.plotly_chart(
-            fig_proyeccion,
-            use_container_width=True,
-            config={"displayModeBar": False}
-        )
+    fig_proyeccion.update_yaxes(
+        rangemode="tozero",
+        gridcolor="#E8EDF2"
+    )
 
-        # Tabla de proyección
+    st.plotly_chart(
+        fig_proyeccion,
+        use_container_width=True,
+        config={"displayModeBar": False}
+    )
 
-        tabla_proyeccion = pd.DataFrame({
-            "Mes proyectado": [
-                nombre_mes(fecha)
-                for fecha in proyeccion_fechas
-            ],
-            "Consumo proyectado": proyeccion_valores
-        })
+    # =====================================================
+    # 25. TABLA DE PROYECCIÓN
+    # =====================================================
 
-        st.markdown(
-            '<div class="section-heading">'
-            'Detalle de la proyección</div>',
-            unsafe_allow_html=True
-        )
+    st.markdown(
+        '<div class="section-heading">Detalle de la proyección</div>',
+        unsafe_allow_html=True
+    )
 
-        st.dataframe(
-            tabla_proyeccion.round(2),
-            hide_index=True,
-            use_container_width=True
-        )
+    tabla_proyeccion = pd.DataFrame({
 
-    else:
+        "Mes proyectado": [
+            nombre_mes(fecha)
+            for fecha in proyeccion_fechas
+        ],
 
-        st.warning(
-            "Se necesitan al menos tres meses de consumo "
-            "histórico para generar la proyección."
-        )
+        "Consumo proyectado": proyeccion_valores
+
+    })
+
+    tabla_proyeccion["Consumo proyectado"] = (
+        tabla_proyeccion["Consumo proyectado"].round(2)
+    )
+
+    st.dataframe(
+        tabla_proyeccion,
+        hide_index=True,
+        use_container_width=True
+    )
+
+elif not consumo_mensual.empty:
+
+    st.warning(
+        "Se necesitan al menos tres meses de consumo histórico "
+        "para generar la proyección."
+    )
 
 else:
 
-    st.warning(
-        "No es posible generar una proyección sin consumo histórico."
+    st.info(
+        "No es posible proyectar sin movimientos históricos."
     )
 
 
-# =====================================================
-# 17. INFORMACIÓN FINAL
-# =====================================================
+# =========================================================
+# 26. INFORMACIÓN FINAL
+# =========================================================
 
 st.divider()
 
 st.caption(
     f"Planta: {planta} | Centro: {centro} | "
-    f"Material: {material_seleccionado}"
+    f"Material: {material_seleccionado} | "
+    f"Descripción: {descripcion_material}"
 )
 
 st.caption(
-    "Fuente: SAP, movimientos 261 y 262. "
-    "Consumo calculado neto por mes y mostrado en positivo. "
-    "Proyección: promedio móvil de los últimos tres meses."
+    "Fuente: MRP, hoja NS, y movimientos SAP 261 y 262. "
+    "Los movimientos se compensan respetando sus signos "
+    "y el consumo se presenta en positivo."
 )
 
+st.caption(
+    "Proyección: promedio móvil de los últimos tres meses "
+    "reales y proyectados, para los cuatro meses siguientes."
+)
