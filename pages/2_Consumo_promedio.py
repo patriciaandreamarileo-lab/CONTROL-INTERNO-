@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
@@ -229,7 +228,7 @@ def cargar_archivos_github():
 # =========================================================
 
 st.markdown(
-    '<div class="page-title">CONSUMO PROMEDIO</div>',
+    '<div class="page-title">📊 Consumo promedio</div>',
     unsafe_allow_html=True
 )
 
@@ -255,7 +254,6 @@ if "planta_consumo" not in st.session_state:
 col1, col2, col3 = st.columns(3, gap="medium")
 
 with col1:
-
     if st.button(
         "RÍO LOA",
         key="consumo_rio",
@@ -264,7 +262,6 @@ with col1:
         st.session_state["planta_consumo"] = "Río Loa"
 
 with col2:
-
     if st.button(
         "PRILLEX",
         key="consumo_prillex",
@@ -273,7 +270,6 @@ with col2:
         st.session_state["planta_consumo"] = "Prillex"
 
 with col3:
-
     if st.button(
         "PUNTA TEATINOS",
         key="consumo_teatinos",
@@ -289,22 +285,26 @@ color_planta = config["color"]
 
 
 # =========================================================
-# 7. ENCABEZADO DE PLANTA CON COLOR DINÁMICO
+# 7. ENCABEZADO DE PLANTA CON DEGRADADO DINÁMICO
 # =========================================================
 
 encabezado_html = (
-    f'<div style="background:{color_planta};'
-    f'padding:24px;border-radius:10px;'
-    f'margin:15px 0 25px 0;color:white;">'
-    f'<div style="font-size:12px;font-weight:600;'
-    f'letter-spacing:1.5px;">'
-    f'ANÁLISIS DE CONSUMO PROMEDIO</div>'
-    f'<div style="font-size:29px;font-weight:700;'
-    f'margin-top:6px;">'
-    f'{planta.upper()}</div>'
-    f'<div style="font-size:14px;color:white;'
-    f'margin-top:5px;">'
-    f'Centro SAP: {centro}</div>'
+    f'<div style="'
+    f'background:linear-gradient(110deg, {color_planta} 0%, #173B65 100%);'
+    f'padding:24px;'
+    f'border-radius:10px;'
+    f'margin:15px 0 25px 0;'
+    f'color:white;'
+    f'">'
+    f'<div style="font-size:12px;font-weight:600;letter-spacing:1.5px;">'
+    f'ANÁLISIS DE CONSUMO PROMEDIO'
+    f'</div>'
+    f'<div style="font-size:29px;font-weight:700;margin-top:6px;">'
+    f'{planta.upper()}'
+    f'</div>'
+    f'<div style="font-size:14px;color:white;margin-top:5px;">'
+    f'Centro SAP: {centro}'
+    f'</div>'
     f'</div>'
 )
 
@@ -342,7 +342,6 @@ except Exception as e:
 try:
 
     col_mrp_centro = buscar_columna(mrp, "Centro")
-
     col_mrp_material = buscar_columna(mrp, "Material")
 
     col_mrp_descripcion = buscar_columna(
@@ -370,7 +369,6 @@ except KeyError as e:
 try:
 
     col_sap_material = buscar_columna(sap, "Material")
-
     col_sap_centro = buscar_columna(sap, "Centro")
 
     col_sap_movimiento = buscar_columna(
