@@ -22,8 +22,9 @@ CENTROS = {
     "Punta Teatinos": "E026",
 }
 
-# Lista de materiales clasificados como USD
-# Mantener los códigos de acuerdo con las listas entregadas.
+# Materiales clasificados como USD según las listas entregadas.
+# Revisar estos códigos contra las listas originales antes
+# de considerar definitiva la clasificación.
 
 MATERIALES_USD = {
     "E002": {
@@ -65,11 +66,6 @@ def secret_value(key, default=None):
 
 @st.cache_data(ttl=900, show_spinner=False)
 def descargar_archivo_github(path):
-    """
-    Descarga archivos desde GitHub.
-    Funciona tanto con archivos pequeños como con archivos
-    grandes que no entregan el contenido en Base64.
-    """
 
     token = secret_value("GITHUB_TOKEN")
 
@@ -78,10 +74,7 @@ def descargar_archivo_github(path):
         "patriciaandreamarileo-lab/CONTROL-INTERNO-"
     )
 
-    branch = secret_value(
-        "GITHUB_BRANCH",
-        "main"
-    )
+    branch = secret_value("GITHUB_BRANCH", "main")
 
     if not token:
         raise RuntimeError(
@@ -176,9 +169,12 @@ def obtener_dolar_observado(anios):
 
         for item in datos:
 
+            # Convertimos primero a UTC y después eliminamos
+            # la zona horaria para trabajar con fechas simples.
             fecha = pd.to_datetime(
                 item.get("fecha"),
-                errors="coerce"
+                errors="coerce",
+                utc=True
             )
 
             valor = pd.to_numeric(
@@ -188,8 +184,10 @@ def obtener_dolar_observado(anios):
 
             if pd.notna(fecha) and pd.notna(valor):
 
+                fecha = fecha.tz_convert(None).normalize()
+
                 filas.append({
-                    "Fecha_TC": fecha.normalize(),
+                    "Fecha_TC": fecha,
                     "USD_CLP": float(valor)
                 })
 
@@ -199,6 +197,17 @@ def obtener_dolar_observado(anios):
         )
 
     tc = pd.DataFrame(filas)
+
+    tc["Fecha_TC"] = pd.to_datetime(
+        tc["Fecha_TC"],
+        errors="coerce"
+    )
+
+    # Eliminar zona horaria si estuviera presente.
+    if tc["Fecha_TC"].dt.tz is not None:
+        tc["Fecha_TC"] = tc["Fecha_TC"].dt.tz_localize(None)
+
+    tc = tc.dropna(subset=["Fecha_TC", "USD_CLP"])
 
     tc = tc.drop_duplicates(
         subset=["Fecha_TC"]
@@ -210,7 +219,7 @@ def obtener_dolar_observado(anios):
 
 
 # ============================================================
-# FUNCIONES DE NORMALIZACIÓN
+# NORMALIZACIÓN
 # ============================================================
 
 def normalizar_codigo(serie):
@@ -233,6 +242,18 @@ def normalizar_columnas(df):
     ]
 
     return df
+
+
+def normalizar_fecha_sin_zona(serie):
+
+    fechas = pd.to_datetime(
+        serie,
+        errors="coerce",
+        dayfirst=True,
+        utc=True
+    )
+
+    return fechas.dt.tz_convert(None)
 
 
 # ============================================================
@@ -260,7 +281,6 @@ def cargar_proveedores():
     )
 
     if hoja is None:
-
         raise ValueError(
             "No se encontró la hoja PROV. VALID en el MRP."
         )
@@ -288,12 +308,10 @@ def cargar_proveedores():
             "acreedor" in valores
             and "proveedor" in valores
         ):
-
             encabezado_idx = i
             break
 
     if encabezado_idx is None:
-
         raise ValueError(
             "No se encontraron las columnas Acreedor y Proveedor "
             "en la hoja PROV. VALID."
@@ -309,7 +327,6 @@ def cargar_proveedores():
     prov = normalizar_columnas(prov)
 
     if not {"Acreedor", "Proveedor"}.issubset(prov.columns):
-
         raise ValueError(
             "La hoja PROV. VALID debe contener las columnas "
             "Acreedor y Proveedor."
@@ -343,7 +360,7 @@ def cargar_proveedores():
 
 
 # ============================================================
-# PREPARACIÓN DEL EXCEL DE PRECIOS
+# PREPARACIÓN DE PRECIOS
 # ============================================================
 
 def preparar_precios(df, mapa_proveedores, tc):
@@ -367,7 +384,6 @@ def preparar_precios(df, mapa_proveedores, tc):
     ]
 
     if faltantes:
-
         raise ValueError(
             "Faltan columnas en el Excel de precios: "
             + ", ".join(faltantes)
@@ -394,10 +410,8 @@ def preparar_precios(df, mapa_proveedores, tc):
         errors="coerce"
     )
 
-    df["Fecha"] = pd.to_datetime(
-        df["Fecha contabiliz."],
-        errors="coerce",
-        dayfirst=True
+    df["Fecha"] = normalizar_fecha_sin_zona(
+        df["Fecha contabiliz."]
     )
 
     df["Proveedor"] = normalizar_codigo(
@@ -411,8 +425,8 @@ def preparar_precios(df, mapa_proveedores, tc):
         .str.strip()
     )
 
-    # Si existe clase de movimiento, se filtran entradas 101
-    # y anulaciones 102. Si no existe, no se inventa el dato.
+    # Si existe clase de movimiento, filtrar entradas 101
+    # y anulaciones 102.
     if "Clase de movimiento" in df.columns:
 
         df["Clase de movimiento"] = pd.to_numeric(
@@ -439,7 +453,7 @@ def preparar_precios(df, mapa_proveedores, tc):
         & (df["Centro"].isin(CENTROS.values()))
     ].copy()
 
-    # Agrupar por compra, material, fecha y proveedor.
+    # Agrupación por compra, material, fecha y proveedor.
     llaves = [
         "Material",
         "Centro",
@@ -475,24 +489,65 @@ def preparar_precios(df, mapa_proveedores, tc):
         & (agrupado["Precio_CLP"] > 0)
     ].copy()
 
-    # Incorporar dólar observado.
-    # Se utiliza el último valor publicado en o antes
-    # de la fecha de contabilización.
+    # ========================================================
+    # COMBINACIÓN CON DÓLAR HISTÓRICO
+    # ========================================================
 
+    agrupado["Fecha"] = pd.to_datetime(
+        agrupado["Fecha"],
+        errors="coerce"
+    )
+
+    tc = tc.copy()
+
+    tc["Fecha_TC"] = pd.to_datetime(
+        tc["Fecha_TC"],
+        errors="coerce"
+    )
+
+    # Eliminar zona horaria si existe.
+    if agrupado["Fecha"].dt.tz is not None:
+        agrupado["Fecha"] = (
+            agrupado["Fecha"].dt.tz_localize(None)
+        )
+
+    if tc["Fecha_TC"].dt.tz is not None:
+        tc["Fecha_TC"] = (
+            tc["Fecha_TC"].dt.tz_localize(None)
+        )
+
+    agrupado = agrupado.dropna(
+        subset=["Fecha"]
+    )
+
+    tc = tc.dropna(
+        subset=["Fecha_TC", "USD_CLP"]
+    )
+
+    agrupado = agrupado.sort_values("Fecha")
+
+    tc = tc.sort_values("Fecha_TC")
+
+    # Buscar el último dólar observado disponible
+    # en la fecha de contabilización o antes de ella.
     agrupado = pd.merge_asof(
-        agrupado.sort_values("Fecha"),
-        tc.sort_values("Fecha_TC"),
+        agrupado,
+        tc,
         left_on="Fecha",
         right_on="Fecha_TC",
         direction="backward"
     )
 
+    # Precio unitario estimado en USD.
     agrupado["Precio_USD_estimado"] = (
         agrupado["Precio_CLP"]
         / agrupado["USD_CLP"]
     )
 
-    # Conectar código de proveedor con MRP.
+    # ========================================================
+    # CONEXIÓN CON PROVEEDORES
+    # ========================================================
+
     agrupado["Nombre proveedor"] = (
         agrupado["Proveedor"].map(mapa_proveedores)
     )
@@ -503,7 +558,10 @@ def preparar_precios(df, mapa_proveedores, tc):
         )
     )
 
-    # Clasificación de moneda según lista proporcionada.
+    # ========================================================
+    # CLASIFICACIÓN DE MONEDA
+    # ========================================================
+
     agrupado["Moneda análisis"] = agrupado.apply(
         lambda r: (
             "USD"
@@ -609,21 +667,22 @@ try:
 
         proveedores = cargar_proveedores()
 
-        fechas = pd.to_datetime(
-            precios_raw["Fecha contabiliz."],
-            errors="coerce",
-            dayfirst=True
+        if "Fecha contabiliz." not in precios_raw.columns:
+            raise ValueError(
+                "No se encontró la columna Fecha contabiliz. "
+                "en el Excel de precios."
+            )
+
+        fechas = normalizar_fecha_sin_zona(
+            precios_raw["Fecha contabiliz."]
         )
 
         fechas_validas = fechas.dropna()
 
         if fechas_validas.empty:
-
-            st.error(
+            raise ValueError(
                 "No existen fechas válidas en Fecha contabiliz."
             )
-
-            st.stop()
 
         anios = range(
             int(fechas_validas.min().year),
@@ -652,11 +711,10 @@ except Exception as e:
     )
 
     st.info(
-        "Verifica que existan los archivos "
-        "data/Precios/precios.xlsx y "
-        "data/MRP/Planificacion_MRP.xlsm en GitHub, "
-        "y que GITHUB_TOKEN, GITHUB_REPO y GITHUB_BRANCH "
-        "estén configurados en los Secrets."
+        "Verifica que existan data/Precios/precios.xlsx y "
+        "data/MRP/Planificacion_MRP.xlsm en GitHub, y que "
+        "GITHUB_TOKEN, GITHUB_REPO y GITHUB_BRANCH estén "
+        "configurados en los Secrets."
     )
 
     st.stop()
@@ -696,10 +754,12 @@ if datos_planta.empty:
 
 
 # ============================================================
-# INDICADORES
+# INDICADORES GENERALES
 # ============================================================
 
-materiales = datos_planta["Material"].dropna().unique()
+materiales = datos_planta[
+    "Material"
+].dropna().unique()
 
 materiales_usd_presentes = (
     set(materiales)
@@ -907,7 +967,7 @@ if es_usd:
 
 
 # ============================================================
-# GRÁFICO DE EVOLUCIÓN DE PRECIOS
+# GRÁFICO DE EVOLUCIÓN
 # ============================================================
 
 etiqueta_precio = (
@@ -1013,6 +1073,10 @@ st.download_button(
     mime="text/csv"
 )
 
+
+# ============================================================
+# NOTA FINAL
+# ============================================================
 
 st.caption(
     "Los precios en USD son estimaciones obtenidas mediante "
