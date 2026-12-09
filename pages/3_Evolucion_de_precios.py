@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -30,6 +29,11 @@ HOJA_PRECIOS = "Data"
 HOJA_MATERIALES = "Diccionario MMPP"
 HOJA_PROVEEDORES = "Prov  Valid"
 
+# Se utiliza el importe en moneda local de SAP.
+# En este panel se considera que la moneda local de la
+# contabilidad de Enaex Chile es CLP.
+MONEDA_LOCAL_SAP = "CLP"
+
 PLANTAS = {
     "Río Loa": {
         "centro": "E024",
@@ -60,6 +64,16 @@ MESES = {
     12: "Diciembre"
 }
 
+CENTROS = {
+    nombre: info["centro"]
+    for nombre, info in PLANTAS.items()
+}
+
+COLORES = {
+    nombre: info["color"]
+    for nombre, info in PLANTAS.items()
+}
+
 
 # ============================================================
 # 2. ESTILOS
@@ -79,7 +93,7 @@ st.markdown("""
 }
 
 .plant-header {
-    padding: 22px;
+    padding: 23px;
     border-radius: 10px;
     margin: 15px 0 25px 0;
     color: white;
@@ -97,10 +111,10 @@ st.markdown("""
     margin-top: 5px;
 }
 
-.material-title {
-    font-size: 21px;
-    font-weight: 700;
-    margin-top: 15px;
+.plant-header-subtitle {
+    color: #E2E8F0;
+    font-size: 14px;
+    margin-top: 5px;
 }
 
 div.stButton > button {
@@ -154,21 +168,6 @@ def normalizar_encabezado(valor):
     return " ".join(texto.split())
 
 
-def normalizar_nombre(valor):
-
-    if pd.isna(valor):
-        return ""
-
-    texto = str(valor).strip().upper()
-
-    texto = unicodedata.normalize(
-        "NFKD",
-        texto
-    ).encode("ascii", "ignore").decode("ascii")
-
-    return " ".join(texto.split())
-
-
 def convertir_numero(serie):
 
     return pd.to_numeric(
@@ -200,14 +199,14 @@ def formato_numero(valor, decimales=2):
 
 def buscar_columna(df, nombre):
 
-    nombre_normalizado = normalizar_encabezado(nombre)
+    buscado = normalizar_encabezado(nombre)
 
-    columnas = {
-        normalizar_encabezado(c): c
-        for c in df.columns
+    equivalencias = {
+        normalizar_encabezado(col): col
+        for col in df.columns
     }
 
-    return columnas.get(nombre_normalizado)
+    return equivalencias.get(buscado)
 
 
 def validar_columnas(df, columnas, nombre_archivo):
@@ -221,13 +220,25 @@ def validar_columnas(df, columnas, nombre_archivo):
     if faltantes:
 
         raise ValueError(
-            f"En {nombre_archivo} faltan estas columnas: "
+            f"En {nombre_archivo} faltan las columnas: "
             + ", ".join(faltantes)
         )
 
 
+def obtener_columna(df, nombre):
+
+    columna_real = buscar_columna(df, nombre)
+
+    if columna_real is None:
+        raise KeyError(
+            f"No se encontró la columna '{nombre}'."
+        )
+
+    return columna_real
+
+
 # ============================================================
-# 4. DESCARGA DE ARCHIVOS DESDE GITHUB
+# 4. DESCARGAR ARCHIVOS DESDE GITHUB
 # ============================================================
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -287,7 +298,6 @@ def cargar_precios():
         "Centro",
         "Clase de movimiento",
         "Ctd.en UM entrada",
-        "Descripción material",
         "Pedido",
         "Fecha contabiliz.",
         "Moneda",
@@ -305,7 +315,7 @@ def cargar_precios():
 
 
 # ============================================================
-# 6. CARGAR DICCIONARIO DE MATERIAS PRIMAS
+# 6. CARGAR DICCIONARIO MMPP
 # ============================================================
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -358,13 +368,17 @@ def cargar_diccionario_materiales():
     )
 
     df["UM"] = (
-        df["UM"].fillna("").astype(str).str.strip()
+        df["UM"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
     )
 
+    # Mantener todas las materias primas de las tres plantas.
+    # No se filtra por compras ni por precios.
+
     df = df[
-        df["Centro"].isin(
-            [p["centro"] for p in PLANTAS.values()]
-        )
+        df["Centro"].isin(CENTROS.values())
         & (df["Material"] != "")
     ].copy()
 
@@ -434,16 +448,11 @@ def cargar_proveedores():
     )
 
     df = df[
-        df["Centro"].isin(
-            [p["centro"] for p in PLANTAS.values()]
-        )
+        df["Centro"].isin(CENTROS.values())
         & (df["Material"] != "")
         & (df["Acreedor"] != "")
         & (df["Nombre proveedor"] != "")
     ].copy()
-
-    # Un mismo material puede tener más de un proveedor.
-    # Se conserva la combinación centro-material-acreedor.
 
     df = df.drop_duplicates(
         subset=[
@@ -481,12 +490,25 @@ def preparar_movimientos(df):
         df["Pedido"].apply(normalizar_codigo)
     )
 
-    df["Descripción Excel"] = (
-        df["Descripción material"]
-        .fillna("")
-        .astype(str)
-        .str.strip()
-    )
+    # Descripción original del archivo SAP, si está disponible.
+
+    if buscar_columna(df, "Descripción material"):
+
+        col_descripcion = obtener_columna(
+            df,
+            "Descripción material"
+        )
+
+        df["Descripción Excel"] = (
+            df[col_descripcion]
+            .fillna("")
+            .astype(str)
+            .str.strip()
+        )
+
+    else:
+
+        df["Descripción Excel"] = ""
 
     df["Moneda original"] = (
         df["Moneda"]
@@ -521,40 +543,33 @@ def preparar_movimientos(df):
         df["Movimiento"] == 101
     ].copy()
 
-    # Solo centros de las tres plantas.
+    # Solo los centros correspondientes a las tres plantas.
 
     df = df[
-        df["Centro"].isin(
-            [p["centro"] for p in PLANTAS.values()]
-        )
+        df["Centro"].isin(CENTROS.values())
     ].copy()
 
-    # No exigir importe positivo aquí:
-    # se conservan los registros y luego se separan
-    # los que tienen precio válido.
-
-    df = df.dropna(
-        subset=[
-            "Material",
-            "Fecha",
-            "Cantidad",
-            "OC"
-        ]
-    )
+    # No eliminar materiales por importe vacío o precio cero.
+    # Se conservan los movimientos para el detalle de compras.
 
     df = df[
         (df["Material"] != "")
+        & (df["OC"] != "")
+        & (df["Fecha"].notna())
+        & (df["Cantidad"].notna())
         & (df["Cantidad"] > 0)
     ].copy()
 
-    # Precio unitario en CLP utilizando importe local SAP.
+    # Precio unitario: se calcula solo cuando el importe local
+    # y la cantidad permiten obtener un valor positivo.
 
     df["Precio unitario CLP"] = (
         df["Importe local"] / df["Cantidad"]
     )
 
     df.loc[
-        (df["Importe local"] <= 0)
+        (df["Importe local"].isna())
+        | (df["Importe local"] <= 0)
         | (df["Precio unitario CLP"] <= 0),
         "Precio unitario CLP"
     ] = pd.NA
@@ -603,8 +618,8 @@ def cruzar_maestros(
         .str.strip()
     )
 
-    # Si el diccionario no tiene el material,
-    # conservar la descripción de SAP.
+    # Si no se encuentra en el diccionario, conservar SAP.
+    # No se elimina el registro.
 
     datos.loc[
         datos["Descripción"] == "",
@@ -666,7 +681,7 @@ def cruzar_maestros(
 
 
 # ============================================================
-# 10. CONSTRUIR TOP 5
+# 10. CALCULAR TOP 5
 # ============================================================
 
 def calcular_top5(datos):
@@ -679,6 +694,10 @@ def calcular_top5(datos):
 
     for codigo, grupo in validos.groupby("Material"):
 
+        # Se requieren al menos dos registros de precio.
+        if len(grupo) < 2:
+            continue
+
         precio_minimo = grupo[
             "Precio unitario CLP"
         ].min()
@@ -687,10 +706,7 @@ def calcular_top5(datos):
             "Precio unitario CLP"
         ].max()
 
-        if precio_minimo <= 0:
-            continue
-
-        if precio_minimo == precio_maximo:
+        if pd.isna(precio_minimo) or precio_minimo <= 0:
             continue
 
         variacion = (
@@ -710,10 +726,8 @@ def calcular_top5(datos):
     if not resultados:
         return pd.DataFrame()
 
-    resultado = pd.DataFrame(resultados)
-
     return (
-        resultado
+        pd.DataFrame(resultados)
         .sort_values(
             "Variación (%)",
             ascending=False
@@ -749,6 +763,10 @@ def crear_grafico(datos, color):
         )
         .reset_index()
     )
+
+    mensual = mensual[
+        mensual["Cantidad"] > 0
+    ].copy()
 
     mensual["Precio mensual CLP"] = (
         mensual["Importe"] / mensual["Cantidad"]
@@ -822,7 +840,7 @@ def crear_grafico(datos, color):
 
 
 # ============================================================
-# 12. CONSTRUIR TABLA DE COMPRAS
+# 12. TABLA DE COMPRAS
 # ============================================================
 
 def crear_tabla_compras(datos):
@@ -847,6 +865,7 @@ def crear_tabla_compras(datos):
             "Codigo proveedor": "Código proveedor",
             "Nombre proveedor": "Proveedor",
             "Moneda original": "Moneda original",
+            "Cantidad": "Cantidad",
             "Importe local": "Importe local (CLP)",
             "Precio unitario CLP": "Precio unitario (CLP)"
         }
@@ -913,7 +932,7 @@ with col_actualizar:
 
 
 # ============================================================
-# 15. CARGAR INFORMACIÓN
+# 15. CARGAR ARCHIVOS
 # ============================================================
 
 try:
@@ -964,68 +983,8 @@ except Exception as error:
     st.stop()
 
 
-if datos.empty:
-
-    st.warning(
-        "No se encontraron movimientos de entrada válidos "
-        "para las tres plantas."
-    )
-
-    st.stop()
-
-
 # ============================================================
-# 17. DIAGNÓSTICO DE CARGA POR PLANTA
-# ============================================================
-
-with st.expander("Verificación de registros cargados"):
-
-    diagnostico = []
-
-    for nombre, info in PLANTAS.items():
-
-        centro_actual = info["centro"]
-
-        registros = datos[
-            datos["Centro"] == centro_actual
-        ]
-
-        precios_validos = registros.dropna(
-            subset=["Precio unitario CLP"]
-        )
-
-        diagnostico.append({
-            "Planta": nombre,
-            "Centro": centro_actual,
-            "Movimientos 101": len(registros),
-            "Materiales encontrados": registros[
-                "Material"
-            ].nunique(),
-            "Materiales con precio": precios_validos[
-                "Material"
-            ].nunique(),
-            "Proveedores sin coincidencia": registros[
-                "Nombre proveedor"
-            ].str.startswith(
-                "Proveedor no encontrado",
-                na=False
-            ).sum()
-        })
-
-    st.dataframe(
-        pd.DataFrame(diagnostico),
-        use_container_width=True,
-        hide_index=True
-    )
-
-    st.caption(
-        "Esta tabla permite comprobar cuántos registros "
-        "se están recuperando por cada centro SAP."
-    )
-
-
-# ============================================================
-# 18. SELECCIÓN DE PLANTA
+# 17. SELECCIÓN DE PLANTA
 # ============================================================
 
 st.divider()
@@ -1033,9 +992,7 @@ st.divider()
 st.subheader("Seleccionar planta")
 
 if "planta_evolucion" not in st.session_state:
-
     st.session_state["planta_evolucion"] = "Río Loa"
-
 
 col1, col2, col3 = st.columns(3)
 
@@ -1049,7 +1006,6 @@ with col1:
 
         st.session_state["planta_evolucion"] = "Río Loa"
 
-
 with col2:
 
     if st.button(
@@ -1059,7 +1015,6 @@ with col2:
     ):
 
         st.session_state["planta_evolucion"] = "Prillex"
-
 
 with col3:
 
@@ -1073,32 +1028,31 @@ with col3:
 
 
 planta = st.session_state["planta_evolucion"]
-
 centro = PLANTAS[planta]["centro"]
 color = PLANTAS[planta]["color"]
 
 
 # ============================================================
-# 19. FILTRAR POR PLANTA
+# 18. FILTRAR DATOS POR PLANTA
 # ============================================================
 
 datos_planta = datos[
     datos["Centro"] == centro
 ].copy()
 
+
+# ============================================================
+# 19. CATÁLOGO COMPLETO DE MATERIAS PRIMAS
+# ============================================================
+
+# IMPORTANTE:
+# El catálogo se construye exclusivamente desde Diccionario MMPP.
+# No se utiliza el archivo SAP para decidir qué materiales existen.
+# No se eliminan materiales por falta de compras o precios.
+
 catalogo_planta = maestro_materiales[
     maestro_materiales["Centro"] == centro
 ].copy()
-
-
-# Agregar materiales que aparezcan en SAP,
-# aunque no estén en el diccionario del MRP.
-
-materiales_sap = datos_planta[
-    ["Centro", "Material", "Descripción"]
-].drop_duplicates(
-    subset=["Centro", "Material"]
-)
 
 catalogo_planta = catalogo_planta.rename(
     columns={
@@ -1113,27 +1067,36 @@ catalogo_planta = catalogo_planta[
         "Descripción",
         "UM"
     ]
-]
+].copy()
 
-catalogo_planta = pd.concat(
-    [
-        catalogo_planta,
-        materiales_sap.assign(UM="")
-    ],
-    ignore_index=True
-)
-
-catalogo_planta = catalogo_planta.drop_duplicates(
-    subset=["Centro", "Material"],
-    keep="first"
+catalogo_planta["Material"] = (
+    catalogo_planta["Material"].apply(normalizar_codigo)
 )
 
 catalogo_planta["Descripción"] = (
     catalogo_planta["Descripción"]
+    .fillna("Descripción no disponible")
+    .astype(str)
+    .str.strip()
+)
+
+catalogo_planta["UM"] = (
+    catalogo_planta["UM"]
     .fillna("")
     .astype(str)
     .str.strip()
 )
+
+catalogo_planta = catalogo_planta[
+    catalogo_planta["Material"] != ""
+].drop_duplicates(
+    subset=["Centro", "Material"],
+    keep="first"
+)
+
+catalogo_planta = catalogo_planta.sort_values(
+    "Descripción"
+).reset_index(drop=True)
 
 
 # ============================================================
@@ -1167,6 +1130,8 @@ st.markdown(
 # 21. INDICADORES GENERALES
 # ============================================================
 
+total_catalogo = catalogo_planta["Material"].nunique()
+
 materiales_con_compra = datos_planta[
     "Material"
 ].nunique()
@@ -1177,26 +1142,77 @@ ordenes_compra = datos_planta[
 
 registros_compra = len(datos_planta)
 
-k1, k2, k3 = st.columns(3)
+k1, k2, k3, k4 = st.columns(4)
 
 k1.metric(
+    "Materias primas en MRP",
+    total_catalogo
+)
+
+k2.metric(
     "Materias primas con compras",
     materiales_con_compra
 )
 
-k2.metric(
+k3.metric(
     "Órdenes de compra",
     ordenes_compra
 )
 
-k3.metric(
-    "Registros SAP",
+k4.metric(
+    "Movimientos SAP",
     registros_compra
 )
 
 
 # ============================================================
-# 22. TOP 5 DE MAYOR VARIACIÓN
+# 22. VERIFICACIÓN DE REGISTROS
+# ============================================================
+
+with st.expander("Verificación de registros cargados"):
+
+    diagnostico = []
+
+    for nombre, info in PLANTAS.items():
+
+        centro_actual = info["centro"]
+
+        registros = datos[
+            datos["Centro"] == centro_actual
+        ]
+
+        precios_validos = registros.dropna(
+            subset=["Precio unitario CLP"]
+        )
+
+        catalogo = maestro_materiales[
+            maestro_materiales["Centro"] == centro_actual
+        ]
+
+        diagnostico.append({
+            "Planta": nombre,
+            "Centro": centro_actual,
+            "Materiales en Diccionario MMPP": catalogo[
+                "Material"
+            ].nunique(),
+            "Movimientos SAP 101": len(registros),
+            "Materiales con movimientos": registros[
+                "Material"
+            ].nunique(),
+            "Materiales con precios válidos": precios_validos[
+                "Material"
+            ].nunique()
+        })
+
+    st.dataframe(
+        pd.DataFrame(diagnostico),
+        use_container_width=True,
+        hide_index=True
+    )
+
+
+# ============================================================
+# 23. TOP 5 MATERIAS PRIMAS CON MAYOR VARIACIÓN
 # ============================================================
 
 st.divider()
@@ -1206,8 +1222,9 @@ st.subheader(
 )
 
 st.caption(
-    "Variación calculada entre el precio unitario mínimo "
-    "y máximo registrado para cada código de material."
+    "La variación se calcula entre el precio unitario "
+    "mínimo y máximo de cada código de material. "
+    "Solo se consideran materiales con al menos dos precios válidos."
 )
 
 top5 = calcular_top5(
@@ -1217,8 +1234,8 @@ top5 = calcular_top5(
 if top5.empty:
 
     st.info(
-        "No hay suficientes precios válidos para calcular "
-        "el Top 5 de esta planta."
+        "No existen suficientes registros con precios válidos "
+        "para calcular el Top 5 de esta planta."
     )
 
 else:
@@ -1263,7 +1280,7 @@ else:
 
 
 # ============================================================
-# 23. BUSCADOR DE MATERIAS PRIMAS
+# 24. BUSCADOR Y SELECTOR
 # ============================================================
 
 st.divider()
@@ -1273,17 +1290,9 @@ st.subheader(
 )
 
 st.caption(
-    "Busca por código o nombre y selecciona la materia prima "
-    "para revisar sus precios y órdenes de compra."
+    "El selector contiene todas las materias primas "
+    "de Diccionario MMPP, incluso aquellas sin compras."
 )
-
-catalogo_planta = catalogo_planta[
-    catalogo_planta["Material"] != ""
-].copy()
-
-catalogo_planta = catalogo_planta.sort_values(
-    "Descripción"
-).reset_index(drop=True)
 
 catalogo_planta["Etiqueta"] = (
     catalogo_planta["Material"]
@@ -1306,16 +1315,18 @@ catalogo_filtrado = catalogo_planta.copy()
 
 if busqueda.strip():
 
+    termino = busqueda.strip()
+
     catalogo_filtrado = catalogo_filtrado[
         catalogo_filtrado["Material"].str.contains(
-            busqueda.strip(),
+            termino,
             case=False,
             na=False,
             regex=False
         )
         |
         catalogo_filtrado["Descripción"].str.contains(
-            busqueda.strip(),
+            termino,
             case=False,
             na=False,
             regex=False
@@ -1346,15 +1357,16 @@ material_seleccionado = catalogo_filtrado[
 ].iloc[0]
 
 codigo = material_seleccionado["Material"]
-
 descripcion = material_seleccionado["Descripción"]
-
 um = material_seleccionado["UM"]
 
 
 # ============================================================
-# 24. FILTRAR MATERIAL SELECCIONADO
+# 25. FILTRAR MATERIAL SELECCIONADO
 # ============================================================
+
+# Se busca por centro y código de material.
+# No se utiliza la descripción como identificador.
 
 datos_material = datos_planta[
     datos_planta["Material"] == codigo
@@ -1378,7 +1390,7 @@ st.caption(
 
 
 # ============================================================
-# 25. INDICADORES DEL MATERIAL
+# 26. INDICADORES DE PRECIO
 # ============================================================
 
 precios_material = datos_material.dropna(
@@ -1388,9 +1400,9 @@ precios_material = datos_material.dropna(
 if precios_material.empty:
 
     st.warning(
-        "Esta materia prima está registrada en el MRP, "
-        "pero no tiene compras con precios válidos "
-        "en el archivo SAP."
+        "Esta materia prima está registrada en Diccionario MMPP, "
+        "pero no tiene compras con precios válidos en el archivo SAP. "
+        "Se mantiene en el catálogo."
     )
 
 else:
@@ -1403,7 +1415,7 @@ else:
         "Precio unitario CLP"
     ].max()
 
-    variacion = (
+    variacion_material = (
         (precio_maximo - precio_minimo)
         / precio_minimo
     ) * 100 if precio_minimo > 0 else 0
@@ -1422,18 +1434,22 @@ else:
 
     c.metric(
         "Variación",
-        f"{variacion:.2f}%"
+        f"{variacion_material:.2f}%"
     )
 
-
-    # ========================================================
-    # 26. GRÁFICO INDIVIDUAL
-    # ========================================================
+    # --------------------------------------------------------
+    # GRÁFICO INDIVIDUAL
+    # --------------------------------------------------------
 
     st.divider()
 
     st.subheader(
         "Evolución mensual de precios"
+    )
+
+    st.caption(
+        "Precio promedio ponderado mensual, calculado "
+        "a partir del importe local y la cantidad comprada."
     )
 
     grafico = crear_grafico(
@@ -1468,8 +1484,9 @@ st.subheader(
 if datos_material.empty:
 
     st.info(
-        "No existen órdenes de compra registradas "
-        "para esta materia prima en el archivo SAP."
+        "No existen órdenes de compra registradas para "
+        "esta materia prima en el archivo SAP. "
+        "La materia prima permanece disponible en el selector."
     )
 
 else:
@@ -1523,8 +1540,8 @@ if not proveedores_sin_match.empty:
 
         st.warning(
             "Estos códigos de proveedor no encontraron "
-            "coincidencia en Prov  Valid para el centro "
-            "y material correspondiente."
+            "coincidencia en Prov  Valid para el centro, "
+            "material y acreedor correspondientes."
         )
 
         st.dataframe(
