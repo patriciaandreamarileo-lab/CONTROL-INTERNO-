@@ -87,7 +87,7 @@ div.stButton > button {
 
 
 # =====================================================
-# 3. ENCABEZADO
+# 3. ENCABEZADO PRINCIPAL
 # =====================================================
 
 st.markdown(
@@ -150,27 +150,59 @@ centro = config["centro"]
 color_planta = config["color"]
 
 
-st.markdown(f"""
+# =====================================================
+# 5. ENCABEZADO DE PLANTA CON DEGRADADO
+# =====================================================
+
+encabezado_html = f"""
 <div style="
-    background:{color_planta};
-    color:white;
-    padding:13px 18px;
-    border-radius:9px;
-    font-size:19px;
-    font-weight:750;
-    margin-top:15px;
-    margin-bottom:20px;
+    background: linear-gradient(
+        110deg,
+        {color_planta} 0%,
+        #173B65 100%
+    );
+    color: white;
+    padding: 24px;
+    border-radius: 10px;
+    margin-top: 15px;
+    margin-bottom: 25px;
 ">
-    {planta_nombre.upper()}
-    <span style="font-size:13px;font-weight:400;">
-        | Centro {centro}
-    </span>
+
+    <div style="
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 1.5px;
+    ">
+        ANÁLISIS POR PLANTA
+    </div>
+
+    <div style="
+        font-size: 29px;
+        font-weight: 700;
+        margin-top: 6px;
+    ">
+        {planta_nombre.upper()}
+    </div>
+
+    <div style="
+        font-size: 14px;
+        color: white;
+        margin-top: 5px;
+    ">
+        Centro SAP: {centro}
+    </div>
+
 </div>
-""", unsafe_allow_html=True)
+"""
+
+st.markdown(
+    encabezado_html,
+    unsafe_allow_html=True
+)
 
 
 # =====================================================
-# 5. CARGA DEL MRP
+# 6. CARGA DEL MRP
 # =====================================================
 
 @st.cache_data(ttl=60)
@@ -205,7 +237,7 @@ if datos is None:
 
 
 # =====================================================
-# 6. FUNCIONES AUXILIARES
+# 7. FUNCIONES AUXILIARES
 # =====================================================
 
 def normalizar_nombre_columna(nombre):
@@ -239,7 +271,7 @@ def convertir_numero(serie):
 
 
 # =====================================================
-# 7. IDENTIFICACIÓN DE COLUMNAS Y CENTRO
+# 8. IDENTIFICACIÓN DE COLUMNAS Y CENTRO
 # =====================================================
 
 ns = datos["NS"].copy()
@@ -312,7 +344,7 @@ ns_todas = ns.copy()
 
 
 # =====================================================
-# 8. MATERIAS PRIMAS ACTIVAS Y ÚNICAS
+# 9. MATERIAS PRIMAS ACTIVAS Y ÚNICAS
 # =====================================================
 
 activa = (
@@ -361,7 +393,7 @@ if ns.empty:
 
 
 # =====================================================
-# 9. CONVERSIÓN DE DATOS NUMÉRICOS
+# 10. CONVERSIÓN DE DATOS NUMÉRICOS
 # =====================================================
 
 ns["_stock"] = convertir_numero(
@@ -389,7 +421,7 @@ ns["_clasificacion"] = (
 
 
 # =====================================================
-# 10. CÁLCULO DEL NIVEL DE SERVICIO
+# 11. CÁLCULO DEL NIVEL DE SERVICIO
 # =====================================================
 
 riesgo_eb = ns.loc[
@@ -425,10 +457,8 @@ else:
     nivel = None
 
 
-
-
 # =====================================================
-# 11. INDICADORES GENERALES Y GRÁFICO ALINEADOS
+# 12. INDICADORES GENERALES Y GRÁFICO ALINEADOS
 # =====================================================
 
 # Cálculos de indicadores
@@ -581,8 +611,9 @@ with col_grafico:
         config={"displayModeBar": False}
     )
 
+
 # =====================================================
-# 12. CINCO MATERIAS PRIMAS CON MENOR STOCK
+# 13. CINCO MATERIAS PRIMAS CON MENOR STOCK
 # =====================================================
 
 st.markdown(
@@ -637,7 +668,7 @@ else:
 
 
 # =====================================================
-# 13. CINCO MATERIAS CON MAYOR STOCK Y MENOR CONSUMO
+# 14. CINCO MATERIAS CON MAYOR STOCK Y MENOR CONSUMO
 # =====================================================
 
 st.markdown(
@@ -698,7 +729,7 @@ else:
 
 
 # =====================================================
-# 14. ALERTAS DE COBERTURA
+# 15. ALERTAS DE COBERTURA
 # =====================================================
 
 st.markdown(
@@ -795,7 +826,7 @@ else:
 
 
 # =====================================================
-# 15. FECHA DE ACTUALIZACIÓN
+# 16. FECHA DE ACTUALIZACIÓN
 # =====================================================
 
 st.divider()
