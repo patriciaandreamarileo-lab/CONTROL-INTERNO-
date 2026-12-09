@@ -1,12 +1,33 @@
 import streamlit as st
-from modules.github_storage import github_upload_file
-from modules.mrp_reader import leer_mrp
+import pandas as pd
+
+from modules.github_storage import (
+    github_upload_file,
+    github_file_exists,
+    github_file_info,
+    github_check_connection
+)
+
 from io import BytesIO
 from openpyxl import load_workbook
+import re
+import unicodedata
 
 
 # =====================================================
-# 1. CONFIGURACIÓN
+# 1. RUTAS DE ALMACENAMIENTO
+# =====================================================
+
+ARCHIVOS = {
+    "MRP": "data/MRP/Planificacion_MRP.xlsm",
+    "Consumo SAP": "data/Consumo_SAP/consumo_sap.xlsx",
+    "Precios": "data/Precios/precios.xlsx",
+    "Órdenes de compra": "data/Ordenes_Compra/ordenes_compra.xlsx"
+}
+
+
+# =====================================================
+# 2. ESTILOS
 # =====================================================
 
 st.markdown("""
@@ -28,8 +49,8 @@ st.markdown("""
     background: white;
     border: 1px solid #DFE6ED;
     border-radius: 12px;
-    padding: 20px;
-    margin-bottom: 15px;
+    padding: 18px;
+    margin-bottom: 12px;
 }
 
 .upload-card h3 {
@@ -47,7 +68,7 @@ st.markdown("""
 
 
 # =====================================================
-# 2. ENCABEZADO
+# 3. ENCABEZADO
 # =====================================================
 
 st.markdown(
@@ -58,20 +79,21 @@ st.markdown(
 st.markdown("""
 <div class="admin-description">
 Panel exclusivo para administradoras. Desde aquí podrás
-cargar y actualizar los archivos que alimentan el dashboard.
+cargar, actualizar y verificar los archivos que alimentan
+el Dashboard de Control Interno de MMPP.
 </div>
 """, unsafe_allow_html=True)
 
 
 # =====================================================
-# 3. AUTENTICACIÓN
+# 4. AUTENTICACIÓN
 # =====================================================
 
 if "admin_autorizada" not in st.session_state:
-    st.session_state.admin_autorizada = False
+    st.session_state["admin_autorizada"] = False
 
 
-if not st.session_state.admin_autorizada:
+if not st.session_state["admin_autorizada"]:
 
     st.markdown("### 🔐 Acceso de administradoras")
 
@@ -93,31 +115,39 @@ if not st.session_state.admin_autorizada:
 
         if clave and clave == clave_correcta:
 
-            st.session_state.admin_autorizada = True
+            st.session_state["admin_autorizada"] = True
 
             st.rerun()
 
         else:
 
-            st.error("La contraseña ingresada es incorrecta.")
+            st.error(
+                "La contraseña ingresada es incorrecta."
+            )
 
     st.stop()
 
 
 # =====================================================
-# 4. SESIÓN ADMINISTRADORA
+# 5. SESIÓN ADMINISTRADORA
 # =====================================================
 
 col1, col2 = st.columns([4, 1])
 
 with col1:
-    st.success("Acceso autorizado. Puedes actualizar los archivos.")
+
+    st.success(
+        "Acceso autorizado. Puedes actualizar los archivos."
+    )
 
 with col2:
 
-    if st.button("Cerrar sesión", use_container_width=True):
+    if st.button(
+        "Cerrar sesión",
+        use_container_width=True
+    ):
 
-        st.session_state.admin_autorizada = False
+        st.session_state["admin_autorizada"] = False
 
         st.rerun()
 
@@ -126,7 +156,37 @@ st.divider()
 
 
 # =====================================================
-# 5. FUNCIÓN DE CARGA
+# 6. VERIFICAR CONEXIÓN GITHUB
+# =====================================================
+
+st.markdown("### ☁️ Conexión con GitHub")
+
+try:
+
+    conexion = github_check_connection()
+
+    st.success(
+        f"Conectado correctamente a "
+        f"{conexion['repository']} | "
+        f"Rama: {conexion['branch']}"
+    )
+
+except Exception as e:
+
+    st.error(
+        f"No se pudo verificar GitHub: {e}"
+    )
+
+    st.warning(
+        "Comprueba que GITHUB_TOKEN tenga permisos "
+        "de lectura y escritura de Contents en el repositorio."
+    )
+
+    st.stop()
+
+
+# =====================================================
+# 7. FUNCIONES DE CARGA
 # =====================================================
 
 def guardar_archivo(archivo, ruta, mensaje):
@@ -134,6 +194,10 @@ def guardar_archivo(archivo, ruta, mensaje):
     try:
 
         contenido = archivo.getvalue()
+
+        if not contenido:
+
+            return False, "El archivo está vacío."
 
         resultado = github_upload_file(
             file_path=ruta,
@@ -148,8 +212,25 @@ def guardar_archivo(archivo, ruta, mensaje):
         return False, str(e)
 
 
+def normalizar_nombre_hoja(nombre):
+
+    texto = unicodedata.normalize(
+        "NFKD",
+        str(nombre)
+    ).encode(
+        "ascii",
+        "ignore"
+    ).decode("ascii")
+
+    return re.sub(
+        r"[^A-Z0-9]",
+        "",
+        texto.upper()
+    )
+
+
 # =====================================================
-# 6. VALIDAR ARCHIVO MRP
+# 8. VALIDAR ARCHIVO MRP
 # =====================================================
 
 def validar_archivo_mrp(archivo):
@@ -164,30 +245,47 @@ def validar_archivo_mrp(archivo):
             data_only=True
         )
 
-        hojas_requeridas = [
-            "NS",
-            "MRP",
-            "Prov  Valid"
-        ]
+        hojas = {
+            normalizar_nombre_hoja(nombre)
+            for nombre in workbook.sheetnames
+        }
 
-        faltantes = [
-            hoja for hoja in hojas_requeridas
-            if hoja not in workbook.sheetnames
-        ]
+        # Hojas obligatorias.
+
+        if "NS" not in hojas:
+
+            workbook.close()
+
+            return False, "No se encontró la hoja NS."
+
+        if "MRP" not in hojas:
+
+            workbook.close()
+
+            return False, "No se encontró la hoja MRP."
+
+        # Aceptar variaciones del nombre de proveedores.
+
+        proveedores_validos = {
+            "PROVVALID",
+            "PROVEEDORESVALIDADOS",
+            "PROVVALIDADOS"
+        }
+
+        if not hojas.intersection(proveedores_validos):
+
+            workbook.close()
+
+            return False, (
+                "No se encontró la hoja de proveedores validados. "
+                "Se esperaba PROV. VALID o PROVEEDORES VALIDADOS."
+            )
 
         workbook.close()
 
-        if faltantes:
-
-            return False, (
-                "Faltan las siguientes hojas: "
-                + ", ".join(faltantes)
-            )
-
-        # Validar que el lector pueda procesarlo
-        leer_mrp(contenido)
-
-        return True, "Archivo MRP validado correctamente."
+        return True, (
+            "MRP validado: hojas NS, MRP y proveedores validados."
+        )
 
     except Exception as e:
 
@@ -195,221 +293,244 @@ def validar_archivo_mrp(archivo):
 
 
 # =====================================================
-# 7. CARGA DEL ARCHIVO MRP
+# 9. FUNCIÓN PARA MOSTRAR CARGAS
 # =====================================================
 
-st.markdown("### 📊 Actualización del archivo MRP")
+def mostrar_carga(
+    titulo,
+    descripcion,
+    ruta,
+    extensiones,
+    clave,
+    mensaje
+):
 
-st.markdown("""
-<div class="upload-card">
-    <h3>Planificación MRP</h3>
-    <p>
-        Archivo Excel que contiene las hojas NS, MRP y
-        Prov Valid de las tres plantas.
-    </p>
-    <p><b>Destino:</b> data/MRP/Planificacion_MRP.xlsm</p>
-</div>
-""", unsafe_allow_html=True)
+    st.markdown(f"""
+    <div class="upload-card">
+        <h3>{titulo}</h3>
+        <p>{descripcion}</p>
+        <p><b>Destino GitHub:</b> {ruta}</p>
+    </div>
+    """, unsafe_allow_html=True)
 
+    with st.form(f"form_{clave}"):
 
-with st.form("form_mrp"):
+        archivo = st.file_uploader(
+            f"Seleccionar archivo: {titulo}",
+            type=extensiones,
+            key=f"uploader_{clave}"
+        )
 
-    archivo_mrp = st.file_uploader(
-        "Seleccionar archivo MRP",
-        type=["xlsm", "xlsx"],
-        key="archivo_mrp"
-    )
+        enviar = st.form_submit_button(
+            f"Guardar {titulo} en GitHub",
+            use_container_width=True
+        )
 
-    actualizar_mrp = st.form_submit_button(
-        "Actualizar MRP",
-        use_container_width=True
-    )
+    if enviar:
 
+        if archivo is None:
 
-if actualizar_mrp:
-
-    if archivo_mrp is None:
-
-        st.warning("Debes seleccionar un archivo MRP.")
-
-    else:
-
-        with st.spinner("Validando archivo MRP..."):
-
-            valido, mensaje = validar_archivo_mrp(
-                archivo_mrp
+            st.warning(
+                "Primero debes seleccionar un archivo."
             )
-
-        if not valido:
-
-            st.error(f"Archivo no válido: {mensaje}")
 
         else:
 
-            archivo_mrp.seek(0)
+            # Validación especial del MRP.
 
-            exito, resultado = guardar_archivo(
-                archivo_mrp,
-                "data/MRP/Planificacion_MRP.xlsm",
-                "Actualización del archivo MRP"
-            )
+            if clave == "mrp":
+
+                valido, detalle = validar_archivo_mrp(
+                    archivo
+                )
+
+                if not valido:
+
+                    st.error(
+                        f"Archivo MRP no válido: {detalle}"
+                    )
+
+                    return
+
+                st.success(detalle)
+
+            with st.spinner(
+                f"Guardando {titulo} en GitHub..."
+            ):
+
+                exito, resultado = guardar_archivo(
+                    archivo,
+                    ruta,
+                    mensaje
+                )
 
             if exito:
 
                 st.success(
-                    "Archivo MRP actualizado correctamente en GitHub."
+                    f"{titulo} guardado y verificado correctamente."
                 )
 
                 st.cache_data.clear()
 
+                st.rerun()
+
             else:
 
                 st.error(
-                    f"No se pudo actualizar el MRP: {resultado}"
+                    f"No se pudo guardar {titulo}: {resultado}"
                 )
 
 
+# =====================================================
+# 10. CARGA DEL MRP
+# =====================================================
+
 st.divider()
 
+st.markdown("### 📊 Actualización del archivo MRP")
+
+mostrar_carga(
+    titulo="Planificación MRP",
+    descripcion=(
+        "Archivo de planificación con las hojas NS, MRP "
+        "y proveedores validados de las tres plantas."
+    ),
+    ruta=ARCHIVOS["MRP"],
+    extensiones=["xlsm", "xlsx"],
+    clave="mrp",
+    mensaje="Actualización de archivo MRP"
+)
+
 
 # =====================================================
-# 8. CARGA DEL CONSUMO SAP
+# 11. CARGA DE CONSUMO SAP
 # =====================================================
+
+st.divider()
 
 st.markdown("### 📈 Actualización del consumo SAP")
 
-st.markdown("""
-<div class="upload-card">
-    <h3>Exportación de movimientos SAP</h3>
-    <p>
-        Archivo con los movimientos de consumo de las tres plantas.
-        El sistema identificará los centros E002, E024 y E026.
-    </p>
-    <p><b>Destino:</b> data/Consumo_SAP/consumo_sap.xlsx</p>
-</div>
-""", unsafe_allow_html=True)
-
-
-with st.form("form_consumo"):
-
-    archivo_consumo = st.file_uploader(
-        "Seleccionar archivo de consumo SAP",
-        type=["xlsx", "xlsm"],
-        key="archivo_consumo"
-    )
-
-    actualizar_consumo = st.form_submit_button(
-        "Actualizar consumo SAP",
-        use_container_width=True
-    )
-
-
-if actualizar_consumo:
-
-    if archivo_consumo is None:
-
-        st.warning("Debes seleccionar el archivo de consumo SAP.")
-
-    else:
-
-        exito, resultado = guardar_archivo(
-            archivo_consumo,
-            "data/Consumo_SAP/consumo_sap.xlsx",
-            "Actualización de movimientos de consumo SAP"
-        )
-
-        if exito:
-
-            st.success(
-                "Archivo de consumo SAP guardado correctamente."
-            )
-
-        else:
-
-            st.error(
-                f"Error al guardar consumo SAP: {resultado}"
-            )
-
-
-st.divider()
+mostrar_carga(
+    titulo="Consumo SAP",
+    descripcion=(
+        "Exportación de movimientos SAP de las tres plantas. "
+        "Se identificarán los centros E002, E024 y E026."
+    ),
+    ruta=ARCHIVOS["Consumo SAP"],
+    extensiones=["xlsx", "xlsm"],
+    clave="consumo",
+    mensaje="Actualización de movimientos SAP"
+)
 
 
 # =====================================================
-# 9. CARGA DE ÓRDENES DE COMPRA
-# =====================================================
-
-st.markdown("### 💰 Actualización de órdenes de compra")
-
-st.markdown("""
-<div class="upload-card">
-    <h3>Exportación de órdenes de compra</h3>
-    <p>
-        Archivo con el detalle de las órdenes de compra,
-        fechas, materiales, proveedores, moneda e importes.
-    </p>
-    <p><b>Destino:</b> data/Ordenes_Compra/ordenes_compra.xlsx</p>
-</div>
-""", unsafe_allow_html=True)
-
-
-with st.form("form_ordenes"):
-
-    archivo_ordenes = st.file_uploader(
-        "Seleccionar archivo de órdenes de compra",
-        type=["xlsx", "xlsm"],
-        key="archivo_ordenes"
-    )
-
-    actualizar_ordenes = st.form_submit_button(
-        "Actualizar órdenes de compra",
-        use_container_width=True
-    )
-
-
-if actualizar_ordenes:
-
-    if archivo_ordenes is None:
-
-        st.warning("Debes seleccionar el archivo de órdenes de compra.")
-
-    else:
-
-        exito, resultado = guardar_archivo(
-            archivo_ordenes,
-            "data/Ordenes_Compra/ordenes_compra.xlsx",
-            "Actualización de órdenes de compra"
-        )
-
-        if exito:
-
-            st.success(
-                "Archivo de órdenes de compra guardado correctamente."
-            )
-
-        else:
-
-            st.error(
-                f"Error al guardar órdenes de compra: {resultado}"
-            )
-
-
-# =====================================================
-# 10. INFORMACIÓN FINAL
+# 12. CARGA DE PRECIOS
 # =====================================================
 
 st.divider()
 
-st.markdown("### Información del almacenamiento")
+st.markdown("### 💰 Actualización de precios")
+
+mostrar_carga(
+    titulo="Precios de compra",
+    descripcion=(
+        "Archivo Excel con el historial de precios y órdenes "
+        "de compra. Se utilizará para analizar CLP y USD."
+    ),
+    ruta=ARCHIVOS["Precios"],
+    extensiones=["xlsx", "xlsm"],
+    clave="precios",
+    mensaje="Actualización de historial de precios"
+)
+
+
+# =====================================================
+# 13. CARGA DE ÓRDENES DE COMPRA
+# =====================================================
+
+st.divider()
+
+st.markdown("### 🧾 Actualización de órdenes de compra")
+
+mostrar_carga(
+    titulo="Órdenes de compra",
+    descripcion=(
+        "Archivo con el detalle de las órdenes de compra, "
+        "materiales, fechas, posiciones, proveedores y monedas."
+    ),
+    ruta=ARCHIVOS["Órdenes de compra"],
+    extensiones=["xlsx", "xlsm"],
+    clave="ordenes",
+    mensaje="Actualización de órdenes de compra"
+)
+
+
+# =====================================================
+# 14. ESTADO REAL DE ARCHIVOS EN GITHUB
+# =====================================================
+
+st.divider()
+
+st.markdown("### 📁 Estado de almacenamiento en GitHub")
+
+st.caption(
+    "Esta sección consulta directamente el repositorio "
+    "y muestra los archivos que realmente existen."
+)
+
+for nombre, ruta in ARCHIVOS.items():
+
+    try:
+
+        info = github_file_info(ruta)
+
+        if info is None:
+
+            st.markdown(
+                f"🔴 **{nombre}:** No cargado"
+            )
+
+        else:
+
+            tamano_mb = info["size"] / (1024 * 1024)
+
+            st.markdown(
+                f"🟢 **{nombre}:** Guardado correctamente"
+            )
+
+            st.caption(
+                f"Ruta: {info['path']} | "
+                f"Tamaño: {tamano_mb:.2f} MB"
+            )
+
+    except Exception as e:
+
+        st.error(
+            f"No se pudo verificar {nombre}: {e}"
+        )
+
+
+# =====================================================
+# 15. INFORMACIÓN FINAL
+# =====================================================
+
+st.divider()
 
 st.info("""
-Los archivos se almacenan en el repositorio de GitHub.
+**Almacenamiento permanente**
 
-Cada actualización reemplaza la versión anterior del archivo
-correspondiente. Las demás personas que utilicen el dashboard
-podrán consultar la última versión disponible.
+Los archivos se guardan directamente en el repositorio
+de GitHub. Cada actualización reemplaza el archivo anterior
+en la misma ruta.
+
+Las personas que ingresen al dashboard podrán consultar
+la última versión guardada.
+
+Las carpetas data/MRP, data/Consumo_SAP, data/Precios
+y data/Ordenes_Compra se crean automáticamente al guardar
+sus respectivos archivos.
 """)
 
 st.caption(
     "Dashboard de Control Interno de MMPP | Administración"
 )
-
