@@ -1,3 +1,4 @@
+
 import streamlit as st
 
 
@@ -27,6 +28,12 @@ def configurar_navegacion():
             "pages/3_Evolucion_de_precios.py",
             title="Evolución de precios",
             icon="📈"
+        ),
+
+        st.Page(
+            "pages/5_promedios.py",
+            title="Promedios de consumo y precios",
+            icon="💹"
         ),
 
         st.Page(
