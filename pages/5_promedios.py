@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -8,7 +9,7 @@ import unicodedata
 
 from io import BytesIO
 from datetime import date
-from modules.github_storage import descargar_archivo_github
+from modules.github_storage import github_download_file as descargar_archivo_github
 from modules.navegacion import configurar_navegacion
 
 
@@ -39,9 +40,6 @@ MESES = {
     7: "Julio", 8: "Agosto", 9: "Septiembre",
     10: "Octubre", 11: "Noviembre", 12: "Diciembre"
 }
-
-# Materiales clasificados como compras en USD.
-# Se conserva la clasificación de la página Evolución de precios.
 
 MATERIALES_USD = {
     "E002": {
@@ -76,7 +74,6 @@ URL_DOLAR = "https://mindicador.cl/api/dolar/{anio}"
 
 st.markdown("""
 <style>
-
 .stApp {
     background-color: #F4F7FB;
 }
@@ -102,7 +99,6 @@ div[data-testid="stMetric"] {
     border-radius: 10px;
     border: 1px solid #DCE5EF;
 }
-
 </style>
 """, unsafe_allow_html=True)
 
@@ -112,7 +108,6 @@ div[data-testid="stMetric"] {
 # ============================================================
 
 def normalizar_codigo(valor):
-
     if pd.isna(valor):
         return ""
 
@@ -125,7 +120,6 @@ def normalizar_codigo(valor):
 
 
 def normalizar_texto(valor):
-
     if valor is None:
         return ""
 
@@ -143,7 +137,6 @@ def normalizar_texto(valor):
 
 
 def convertir_numero(valor):
-
     if pd.isna(valor):
         return np.nan
 
@@ -158,12 +151,10 @@ def convertir_numero(valor):
     texto = texto.replace(" ", "")
 
     if "," in texto and "." in texto:
-
         if texto.rfind(",") > texto.rfind("."):
             texto = texto.replace(".", "").replace(",", ".")
         else:
             texto = texto.replace(",", "")
-
     elif "," in texto:
         texto = texto.replace(",", ".")
 
@@ -174,7 +165,6 @@ def convertir_numero(valor):
 
 
 def formato_numero(valor, decimales=2):
-
     if pd.isna(valor):
         return "—"
 
@@ -188,14 +178,12 @@ def formato_numero(valor, decimales=2):
 
 
 def buscar_columna(df, alternativas):
-
     columnas = {
         normalizar_texto(col): col
         for col in df.columns
     }
 
     for alternativa in alternativas:
-
         clave = normalizar_texto(alternativa)
 
         if clave in columnas:
@@ -205,24 +193,13 @@ def buscar_columna(df, alternativas):
 
 
 def limpiar_columnas(df):
-
     df = df.copy()
-
-    df.columns = [
-        str(c).strip()
-        for c in df.columns
-    ]
-
+    df.columns = [str(c).strip() for c in df.columns]
     return df
 
 
 def nombre_mes(fecha):
-
-    return (
-        MESES[fecha.month]
-        + " "
-        + str(fecha.year)
-    )
+    return MESES[fecha.month] + " " + str(fecha.year)
 
 
 # ============================================================
@@ -284,7 +261,6 @@ def obtener_dolar(anios):
             )
 
             if pd.notna(fecha) and pd.notna(valor):
-
                 registros.append({
                     "Fecha_TC": fecha.normalize(),
                     "USD_CLP": float(valor)
@@ -577,7 +553,6 @@ st.markdown(
 )
 
 if st.button("🔄 Actualizar datos"):
-
     st.cache_data.clear()
     st.rerun()
 
@@ -1177,4 +1152,3 @@ st.divider()
 st.caption(
     "ENAEX CHILE | ANÁLISIS DE PROMEDIOS DE MATERIAS PRIMAS"
 )
-
