@@ -8,6 +8,7 @@ import unicodedata
 
 from io import BytesIO
 from datetime import date
+
 from modules.github_storage import github_download_file as descargar_archivo_github
 from modules.navegacion import configurar_navegacion
 
@@ -34,10 +35,18 @@ CENTROS = {
 }
 
 MESES = {
-    1: "Enero", 2: "Febrero", 3: "Marzo",
-    4: "Abril", 5: "Mayo", 6: "Junio",
-    7: "Julio", 8: "Agosto", 9: "Septiembre",
-    10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+    1: "Enero",
+    2: "Febrero",
+    3: "Marzo",
+    4: "Abril",
+    5: "Mayo",
+    6: "Junio",
+    7: "Julio",
+    8: "Agosto",
+    9: "Septiembre",
+    10: "Octubre",
+    11: "Noviembre",
+    12: "Diciembre"
 }
 
 # Materiales clasificados como compras en USD.
@@ -140,39 +149,6 @@ div.stButton > button:hover {
     background-color: #EAF1F7;
     border-color: #245B7C;
     color: #173B59;
-}
-
-/* ENCABEZADO DE PLANTA */
-
-.planta-banner {
-    padding: 28px;
-    border-radius: 13px;
-    color: white;
-    margin-top: 30px;
-    margin-bottom: 28px;
-    min-height: 165px;
-    box-sizing: border-box;
-}
-
-.planta-banner .subtitulo {
-    color: white;
-    font-size: 12px;
-    font-weight: 750;
-    letter-spacing: 1.5px;
-    margin-bottom: 18px;
-}
-
-.planta-banner h2 {
-    color: white;
-    font-size: 29px;
-    font-weight: 750;
-    margin: 0 0 15px 0;
-}
-
-.planta-banner p {
-    color: white;
-    font-size: 14px;
-    margin: 0;
 }
 
 </style>
@@ -598,9 +574,7 @@ def preparar_precios(df, tc):
         & (agrupado["Precio_CLP"] > 0)
     ].copy()
 
-    # ========================================================
-    # UNIFICAR FECHAS ANTES DEL CRUCE CON EL DÓLAR
-    # ========================================================
+    # Unificar fechas antes del cruce con el dólar.
 
     agrupado["Fecha"] = pd.to_datetime(
         agrupado["Fecha"],
@@ -624,9 +598,7 @@ def preparar_precios(df, tc):
         subset=["Fecha_TC", "USD_CLP"]
     ).sort_values("Fecha_TC")
 
-    # ========================================================
-    # CRUCE CON DÓLAR OBSERVADO
-    # ========================================================
+    # Cruce con dólar observado.
 
     agrupado = pd.merge_asof(
         agrupado,
@@ -636,7 +608,7 @@ def preparar_precios(df, tc):
         direction="backward"
     )
 
-    # Clasificación monetaria utilizada en Evolución de precios.
+    # Clasificación monetaria.
 
     agrupado["Moneda"] = agrupado.apply(
         lambda fila:
@@ -645,6 +617,8 @@ def preparar_precios(df, tc):
         else "CLP",
         axis=1
     )
+
+    # Conversión de CLP a USD cuando corresponda.
 
     agrupado["Precio unitario"] = np.where(
         agrupado["Moneda"] == "USD",
@@ -667,7 +641,7 @@ def preparar_precios(df, tc):
 
 
 # ============================================================
-# 9. ENCABEZADO
+# 9. ENCABEZADO PRINCIPAL
 # ============================================================
 
 st.markdown(
@@ -750,7 +724,7 @@ except Exception as error:
 
 
 # ============================================================
-# 11. SELECCIÓN DE PLANTA Y ENCABEZADO VISUAL
+# 11. SELECCIÓN DE PLANTA
 # ============================================================
 
 st.divider()
@@ -800,29 +774,62 @@ centro = CENTROS[planta]
 colores = COLORES_PLANTAS[planta]
 
 
-# Encabezado visual dinámico.
+# ============================================================
+# 12. ENCABEZADO VISUAL DE PLANTA
+# ============================================================
 
-st.markdown(
-    f"""
-    <div class="planta-banner"
-         style="background:linear-gradient(110deg,
-         {colores['inicio']}, {colores['fin']});">
+# Se utiliza st.html para evitar que Streamlit
+# muestre las etiquetas HTML como texto.
 
-        <div class="subtitulo">
-            ANÁLISIS DE PROMEDIOS DE CONSUMO Y PRECIOS
-        </div>
+st.html(f"""
+<div style="
+    background: linear-gradient(
+        110deg,
+        {colores['inicio']},
+        {colores['fin']}
+    );
+    padding: 28px;
+    border-radius: 13px;
+    margin-top: 30px;
+    margin-bottom: 28px;
+    min-height: 165px;
+    box-sizing: border-box;
+">
 
-        <h2>{planta.upper()}</h2>
-
-        <p>Centro SAP: {centro}</p>
-
+    <div style="
+        color: white;
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: 1.5px;
+        margin-bottom: 18px;
+    ">
+        ANÁLISIS DE PROMEDIOS DE CONSUMO Y PRECIOS
     </div>
-    """,
-    unsafe_allow_html=True
-)
+
+    <h2 style="
+        color: white;
+        font-size: 29px;
+        font-weight: 750;
+        margin: 0 0 15px 0;
+    ">
+        {planta.upper()}
+    </h2>
+
+    <p style="
+        color: white;
+        font-size: 14px;
+        margin: 0;
+    ">
+        Centro SAP: {centro}
+    </p>
+
+</div>
+""")
 
 
-# Filtrar información de la planta.
+# ============================================================
+# 13. FILTRAR INFORMACIÓN DE LA PLANTA
+# ============================================================
 
 consumo_planta = consumo[
     consumo["Centro"] == centro
@@ -842,7 +849,7 @@ if consumo_planta.empty and precios_planta.empty:
 
 
 # ============================================================
-# 12. FILTRO DE PERÍODO
+# 14. FILTRO DE PERÍODO
 # ============================================================
 
 fechas_disponibles = []
@@ -904,7 +911,7 @@ precios_planta = precios_planta[
 
 
 # ============================================================
-# 13. CATÁLOGO DE MATERIAS PRIMAS
+# 15. CATÁLOGO DE MATERIAS PRIMAS
 # ============================================================
 
 catalogos = []
@@ -953,7 +960,7 @@ catalogo["Opcion"] = (
 
 
 # ============================================================
-# 14. BUSCADOR DE MATERIA PRIMA
+# 16. BUSCADOR DE MATERIA PRIMA
 # ============================================================
 
 st.divider()
@@ -1004,7 +1011,7 @@ descripcion = seleccion.split(" -- ", 1)[1]
 
 
 # ============================================================
-# 15. FILTRAR MATERIAL
+# 17. FILTRAR MATERIAL
 # ============================================================
 
 consumo_material = consumo_planta[
@@ -1027,7 +1034,7 @@ st.caption(
 
 
 # ============================================================
-# 16. ANÁLISIS DE CONSUMO
+# 18. ANÁLISIS DE CONSUMO
 # ============================================================
 
 st.markdown("## 📊 Promedio de consumo")
@@ -1169,7 +1176,7 @@ else:
 
 
 # ============================================================
-# 17. ANÁLISIS DE PRECIOS
+# 19. ANÁLISIS DE PRECIOS
 # ============================================================
 
 st.divider()
@@ -1345,7 +1352,7 @@ else:
 
 
 # ============================================================
-# 18. PIE DE PÁGINA
+# 20. PIE DE PÁGINA
 # ============================================================
 
 st.divider()
