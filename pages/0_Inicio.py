@@ -146,11 +146,11 @@ def crear_tarjeta(icono, titulo, descripcion, boton, destino, key):
 
 
 # =====================================================
-# CUATRO TARJETAS
+# PRIMERA FILA: TRES TARJETAS
 # =====================================================
 
-col1, col2, col3, col4 = st.columns(
-    4,
+col1, col2, col3 = st.columns(
+    3,
     gap="medium"
 )
 
@@ -190,7 +190,28 @@ with col3:
     )
 
 
+# =====================================================
+# SEGUNDA FILA: DOS TARJETAS
+# =====================================================
+
+col4, col5 = st.columns(
+    2,
+    gap="medium"
+)
+
 with col4:
+
+    crear_tarjeta(
+        "💹",
+        "Promedios de consumo y precios",
+        "Consulta los promedios históricos de consumo y precios de compra de las materias primas, utilizando filtros para analizar su comportamiento.",
+        "Ingresar a promedios",
+        "pages/5_promedios.py",
+        "promedios"
+    )
+
+
+with col5:
 
     crear_tarjeta(
         "⚙️",
