@@ -41,6 +41,8 @@ MESES = {
     10: "Octubre", 11: "Noviembre", 12: "Diciembre"
 }
 
+# Materiales clasificados como compras en USD.
+
 MATERIALES_USD = {
     "E002": {
         "20012178", "20013593", "40002791", "40003233",
@@ -74,6 +76,7 @@ URL_DOLAR = "https://mindicador.cl/api/dolar/{anio}"
 
 st.markdown("""
 <style>
+
 .stApp {
     background-color: #F4F7FB;
 }
@@ -99,6 +102,7 @@ div[data-testid="stMetric"] {
     border-radius: 10px;
     border: 1px solid #DCE5EF;
 }
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -108,6 +112,7 @@ div[data-testid="stMetric"] {
 # ============================================================
 
 def normalizar_codigo(valor):
+
     if pd.isna(valor):
         return ""
 
@@ -120,6 +125,7 @@ def normalizar_codigo(valor):
 
 
 def normalizar_texto(valor):
+
     if valor is None:
         return ""
 
@@ -137,6 +143,7 @@ def normalizar_texto(valor):
 
 
 def convertir_numero(valor):
+
     if pd.isna(valor):
         return np.nan
 
@@ -151,10 +158,12 @@ def convertir_numero(valor):
     texto = texto.replace(" ", "")
 
     if "," in texto and "." in texto:
+
         if texto.rfind(",") > texto.rfind("."):
             texto = texto.replace(".", "").replace(",", ".")
         else:
             texto = texto.replace(",", "")
+
     elif "," in texto:
         texto = texto.replace(",", ".")
 
@@ -165,6 +174,7 @@ def convertir_numero(valor):
 
 
 def formato_numero(valor, decimales=2):
+
     if pd.isna(valor):
         return "—"
 
@@ -178,12 +188,14 @@ def formato_numero(valor, decimales=2):
 
 
 def buscar_columna(df, alternativas):
+
     columnas = {
         normalizar_texto(col): col
         for col in df.columns
     }
 
     for alternativa in alternativas:
+
         clave = normalizar_texto(alternativa)
 
         if clave in columnas:
@@ -193,13 +205,24 @@ def buscar_columna(df, alternativas):
 
 
 def limpiar_columnas(df):
+
     df = df.copy()
-    df.columns = [str(c).strip() for c in df.columns]
+
+    df.columns = [
+        str(c).strip()
+        for c in df.columns
+    ]
+
     return df
 
 
 def nombre_mes(fecha):
-    return MESES[fecha.month] + " " + str(fecha.year)
+
+    return (
+        MESES[fecha.month]
+        + " "
+        + str(fecha.year)
+    )
 
 
 # ============================================================
@@ -250,10 +273,17 @@ def obtener_dolar(anios):
 
         for item in serie:
 
+            # Se convierte la fecha a UTC y luego se elimina
+            # la zona horaria para trabajar con fechas uniformes.
+
             fecha = pd.to_datetime(
                 item.get("fecha"),
-                errors="coerce"
+                errors="coerce",
+                utc=True
             )
+
+            if pd.notna(fecha):
+                fecha = fecha.tz_convert(None).normalize()
 
             valor = pd.to_numeric(
                 item.get("valor"),
@@ -261,8 +291,9 @@ def obtener_dolar(anios):
             )
 
             if pd.notna(fecha) and pd.notna(valor):
+
                 registros.append({
-                    "Fecha_TC": fecha.normalize(),
+                    "Fecha_TC": fecha,
                     "USD_CLP": float(valor)
                 })
 
@@ -271,10 +302,19 @@ def obtener_dolar(anios):
             "No fue posible obtener el dólar observado."
         )
 
+    resultado = pd.DataFrame(registros)
+
+    resultado["Fecha_TC"] = pd.to_datetime(
+        resultado["Fecha_TC"],
+        errors="coerce"
+    )
+
     return (
-        pd.DataFrame(registros)
+        resultado
+        .dropna(subset=["Fecha_TC"])
         .drop_duplicates("Fecha_TC")
         .sort_values("Fecha_TC")
+        .reset_index(drop=True)
     )
 
 
@@ -441,11 +481,14 @@ def preparar_precios(df, tc):
         df[columnas["Proveedor"]].apply(normalizar_codigo)
     )
 
+    # Unificar las fechas de SAP sin zona horaria.
+
     datos["Fecha"] = pd.to_datetime(
         df[columnas["Fecha"]],
         errors="coerce",
-        dayfirst=True
-    )
+        dayfirst=True,
+        utc=True
+    ).dt.tz_convert(None)
 
     datos = datos.dropna(
         subset=["Fecha", "Cantidad", "Importe_CLP"]
@@ -495,12 +538,38 @@ def preparar_precios(df, tc):
         & (agrupado["Precio_CLP"] > 0)
     ].copy()
 
-    # Incorporar dólar observado histórico.
+    # ========================================================
+    # UNIFICAR FECHAS ANTES DEL CRUCE CON EL DÓLAR
+    # ========================================================
 
-    tc = tc.sort_values("Fecha_TC")
+    agrupado["Fecha"] = pd.to_datetime(
+        agrupado["Fecha"],
+        errors="coerce",
+        utc=True
+    ).dt.tz_convert(None)
+
+    tc = tc.copy()
+
+    tc["Fecha_TC"] = pd.to_datetime(
+        tc["Fecha_TC"],
+        errors="coerce",
+        utc=True
+    ).dt.tz_convert(None)
+
+    agrupado = agrupado.dropna(
+        subset=["Fecha"]
+    ).sort_values("Fecha")
+
+    tc = tc.dropna(
+        subset=["Fecha_TC", "USD_CLP"]
+    ).sort_values("Fecha_TC")
+
+    # ========================================================
+    # CRUCE CON DÓLAR OBSERVADO
+    # ========================================================
 
     agrupado = pd.merge_asof(
-        agrupado.sort_values("Fecha"),
+        agrupado,
         tc,
         left_on="Fecha",
         right_on="Fecha_TC",
@@ -517,6 +586,8 @@ def preparar_precios(df, tc):
         else "CLP",
         axis=1
     )
+
+    # Conversión del precio CLP a USD cuando corresponda.
 
     agrupado["Precio unitario"] = np.where(
         agrupado["Moneda"] == "USD",
@@ -553,6 +624,7 @@ st.markdown(
 )
 
 if st.button("🔄 Actualizar datos"):
+
     st.cache_data.clear()
     st.rerun()
 
@@ -573,8 +645,9 @@ try:
         fechas_precios = pd.to_datetime(
             precios_raw["Fecha contabiliz."],
             errors="coerce",
-            dayfirst=True
-        )
+            dayfirst=True,
+            utc=True
+        ).dt.tz_convert(None)
 
         fechas_validas = fechas_precios.dropna()
 
