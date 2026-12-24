@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -71,18 +70,38 @@ URL_DOLAR = "https://mindicador.cl/api/dolar/{anio}"
 
 
 # ============================================================
-# 2. DISEÑO
+# 2. COLORES DE LAS PLANTAS
+# ============================================================
+
+COLORES_PLANTAS = {
+    "Río Loa": {
+        "inicio": "#25834F",
+        "fin": "#173B59"
+    },
+    "Prillex": {
+        "inicio": "#E0B52F",
+        "fin": "#173B59"
+    },
+    "Punta Teatinos": {
+        "inicio": "#2875B9",
+        "fin": "#173B59"
+    }
+}
+
+
+# ============================================================
+# 3. DISEÑO
 # ============================================================
 
 st.markdown("""
 <style>
 
 .stApp {
-    background-color: #F4F7FB;
+    background-color: #F2F7FA;
 }
 
 .main .block-container {
-    padding-top: 2rem;
+    padding-top: 1rem;
     padding-bottom: 3rem;
     max-width: 1600px;
 }
@@ -92,8 +111,9 @@ h1, h2, h3 {
 }
 
 .descripcion {
-    color: #64748B;
+    color: #718096;
     font-size: 15px;
+    margin-bottom: 28px;
 }
 
 div[data-testid="stMetric"] {
@@ -103,12 +123,64 @@ div[data-testid="stMetric"] {
     border: 1px solid #DCE5EF;
 }
 
+/* BOTONES DE PLANTA */
+
+div.stButton > button {
+    width: 100%;
+    min-height: 46px;
+    background-color: white;
+    color: #263746;
+    border: 1px solid #D9E0E8;
+    border-radius: 10px;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+div.stButton > button:hover {
+    background-color: #EAF1F7;
+    border-color: #245B7C;
+    color: #173B59;
+}
+
+/* ENCABEZADO DE PLANTA */
+
+.planta-banner {
+    padding: 28px;
+    border-radius: 13px;
+    color: white;
+    margin-top: 30px;
+    margin-bottom: 28px;
+    min-height: 165px;
+    box-sizing: border-box;
+}
+
+.planta-banner .subtitulo {
+    color: white;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 1.5px;
+    margin-bottom: 18px;
+}
+
+.planta-banner h2 {
+    color: white;
+    font-size: 29px;
+    font-weight: 750;
+    margin: 0 0 15px 0;
+}
+
+.planta-banner p {
+    color: white;
+    font-size: 14px;
+    margin: 0;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
 
 # ============================================================
-# 3. FUNCIONES GENERALES
+# 4. FUNCIONES GENERALES
 # ============================================================
 
 def normalizar_codigo(valor):
@@ -216,17 +288,8 @@ def limpiar_columnas(df):
     return df
 
 
-def nombre_mes(fecha):
-
-    return (
-        MESES[fecha.month]
-        + " "
-        + str(fecha.year)
-    )
-
-
 # ============================================================
-# 4. CARGA DE ARCHIVOS DESDE GITHUB
+# 5. CARGA DE ARCHIVOS DESDE GITHUB
 # ============================================================
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -252,7 +315,7 @@ def cargar_excel_github(ruta):
 
 
 # ============================================================
-# 5. OBTENER DÓLAR OBSERVADO
+# 6. OBTENER DÓLAR OBSERVADO
 # ============================================================
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -272,9 +335,6 @@ def obtener_dolar(anios):
         serie = respuesta.json().get("serie", [])
 
         for item in serie:
-
-            # Se convierte la fecha a UTC y luego se elimina
-            # la zona horaria para trabajar con fechas uniformes.
 
             fecha = pd.to_datetime(
                 item.get("fecha"),
@@ -319,7 +379,7 @@ def obtener_dolar(anios):
 
 
 # ============================================================
-# 6. PROCESAR CONSUMO SAP
+# 7. PROCESAR CONSUMO SAP
 # ============================================================
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -410,7 +470,7 @@ def preparar_consumo(df):
 
 
 # ============================================================
-# 7. PROCESAR PRECIOS SAP
+# 8. PROCESAR PRECIOS SAP
 # ============================================================
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -481,7 +541,7 @@ def preparar_precios(df, tc):
         df[columnas["Proveedor"]].apply(normalizar_codigo)
     )
 
-    # Unificar las fechas de SAP sin zona horaria.
+    # Unificar fechas de SAP sin zona horaria.
 
     datos["Fecha"] = pd.to_datetime(
         df[columnas["Fecha"]],
@@ -576,8 +636,7 @@ def preparar_precios(df, tc):
         direction="backward"
     )
 
-    # Clasificación monetaria utilizada en la página
-    # Evolución de precios.
+    # Clasificación monetaria utilizada en Evolución de precios.
 
     agrupado["Moneda"] = agrupado.apply(
         lambda fila:
@@ -586,8 +645,6 @@ def preparar_precios(df, tc):
         else "CLP",
         axis=1
     )
-
-    # Conversión del precio CLP a USD cuando corresponda.
 
     agrupado["Precio unitario"] = np.where(
         agrupado["Moneda"] == "USD",
@@ -610,16 +667,25 @@ def preparar_precios(df, tc):
 
 
 # ============================================================
-# 8. ENCABEZADO
+# 9. ENCABEZADO
 # ============================================================
 
-st.title("Promedios de consumo y precios")
+st.markdown(
+    """
+    <h1 style="color:#173C5B; margin-bottom:8px;">
+        💹 Promedios de consumo y precios
+    </h1>
+    """,
+    unsafe_allow_html=True
+)
 
 st.markdown(
-    '<div class="descripcion">'
-    'Consulta los promedios históricos de consumo y precios '
-    'de compra por materia prima y período seleccionado.'
-    '</div>',
+    """
+    <div class="descripcion">
+        Consulta los promedios históricos de consumo y precios
+        de compra por materia prima y período seleccionado.
+    </div>
+    """,
     unsafe_allow_html=True
 )
 
@@ -630,7 +696,7 @@ if st.button("🔄 Actualizar datos"):
 
 
 # ============================================================
-# 9. CARGAR INFORMACIÓN
+# 10. CARGAR INFORMACIÓN
 # ============================================================
 
 try:
@@ -684,19 +750,79 @@ except Exception as error:
 
 
 # ============================================================
-# 10. SELECCIÓN DE PLANTA
+# 11. SELECCIÓN DE PLANTA Y ENCABEZADO VISUAL
 # ============================================================
 
 st.divider()
 
-st.subheader("Seleccionar planta")
+if "planta_promedios" not in st.session_state:
+    st.session_state["planta_promedios"] = "Río Loa"
 
-planta = st.selectbox(
-    "Planta",
-    list(CENTROS.keys())
-)
+col1, col2, col3 = st.columns(3, gap="medium")
+
+with col1:
+
+    if st.button(
+        "RÍO LOA",
+        key="btn_rio_loa",
+        use_container_width=True
+    ):
+        st.session_state["planta_promedios"] = "Río Loa"
+        st.rerun()
+
+with col2:
+
+    if st.button(
+        "PRILLEX",
+        key="btn_prillex",
+        use_container_width=True
+    ):
+        st.session_state["planta_promedios"] = "Prillex"
+        st.rerun()
+
+with col3:
+
+    if st.button(
+        "PUNTA TEATINOS",
+        key="btn_punta_teatinos",
+        use_container_width=True
+    ):
+        st.session_state["planta_promedios"] = "Punta Teatinos"
+        st.rerun()
+
+
+# Obtener planta seleccionada.
+
+planta = st.session_state["planta_promedios"]
 
 centro = CENTROS[planta]
+
+colores = COLORES_PLANTAS[planta]
+
+
+# Encabezado visual dinámico.
+
+st.markdown(
+    f"""
+    <div class="planta-banner"
+         style="background:linear-gradient(110deg,
+         {colores['inicio']}, {colores['fin']});">
+
+        <div class="subtitulo">
+            ANÁLISIS DE PROMEDIOS DE CONSUMO Y PRECIOS
+        </div>
+
+        <h2>{planta.upper()}</h2>
+
+        <p>Centro SAP: {centro}</p>
+
+    </div>
+    """,
+    unsafe_allow_html=True
+)
+
+
+# Filtrar información de la planta.
 
 consumo_planta = consumo[
     consumo["Centro"] == centro
@@ -716,17 +842,19 @@ if consumo_planta.empty and precios_planta.empty:
 
 
 # ============================================================
-# 11. FILTRO DE PERÍODO
+# 12. FILTRO DE PERÍODO
 # ============================================================
 
 fechas_disponibles = []
 
 if not consumo_planta.empty:
+
     fechas_disponibles.extend(
         consumo_planta["Fecha"].dropna().tolist()
     )
 
 if not precios_planta.empty:
+
     fechas_disponibles.extend(
         precios_planta["Fecha"].dropna().tolist()
     )
@@ -776,7 +904,7 @@ precios_planta = precios_planta[
 
 
 # ============================================================
-# 12. CATÁLOGO DE MATERIAS PRIMAS
+# 13. CATÁLOGO DE MATERIAS PRIMAS
 # ============================================================
 
 catalogos = []
@@ -825,7 +953,7 @@ catalogo["Opcion"] = (
 
 
 # ============================================================
-# 13. BUSCADOR DE MATERIA PRIMA
+# 14. BUSCADOR DE MATERIA PRIMA
 # ============================================================
 
 st.divider()
@@ -876,7 +1004,7 @@ descripcion = seleccion.split(" -- ", 1)[1]
 
 
 # ============================================================
-# 14. FILTRAR MATERIAL
+# 15. FILTRAR MATERIAL
 # ============================================================
 
 consumo_material = consumo_planta[
@@ -899,7 +1027,7 @@ st.caption(
 
 
 # ============================================================
-# 15. ANÁLISIS DE CONSUMO
+# 16. ANÁLISIS DE CONSUMO
 # ============================================================
 
 st.markdown("## 📊 Promedio de consumo")
@@ -1041,7 +1169,7 @@ else:
 
 
 # ============================================================
-# 16. ANÁLISIS DE PRECIOS
+# 17. ANÁLISIS DE PRECIOS
 # ============================================================
 
 st.divider()
@@ -1217,7 +1345,7 @@ else:
 
 
 # ============================================================
-# 17. PIE DE PÁGINA
+# 18. PIE DE PÁGINA
 # ============================================================
 
 st.divider()
