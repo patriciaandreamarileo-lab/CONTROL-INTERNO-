@@ -211,6 +211,38 @@ hr {
     border-color: #E1E7ED;
 }
 
+/* SELECTORES CIRCULARES MULTISELECCIÓN */
+
+div[data-testid="stCheckbox"] div[role="checkbox"] {
+    border-radius: 50% !important;
+    width: 20px !important;
+    height: 20px !important;
+    min-width: 20px !important;
+    border: 2px solid #AAB8C5 !important;
+    background: #FFFFFF !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+}
+
+div[data-testid="stCheckbox"] div[role="checkbox"] svg {
+    display: none !important;
+}
+
+div[data-testid="stCheckbox"] div[role="checkbox"][aria-checked="true"] {
+    border-color: #173B59 !important;
+}
+
+div[data-testid="stCheckbox"] div[role="checkbox"][aria-checked="true"]::after {
+    content: "";
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #173B59;
+    top: 3px;
+    left: 3px;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -407,7 +439,6 @@ def obtener_dolar(anios):
         .sort_values("Fecha_TC")
         .reset_index(drop=True)
     )
-
 
 # ============================================================
 # 7. PROCESAR CONSUMO SAP
@@ -922,7 +953,6 @@ except Exception as error:
 
     st.stop()
 
-
 # ============================================================
 # 12. PANTALLA PRINCIPAL: CONSUMO Y PRECIOS
 # ============================================================
@@ -1076,6 +1106,8 @@ Centro SAP: {centro}
 """
 
 st.html(html_planta)
+
+
 # ============================================================
 # 16. FILTRAR INFORMACIÓN DE LA PLANTA
 # ============================================================
@@ -1191,79 +1223,9 @@ seleccion = st.selectbox(
 codigo = seleccion.split(" -- ", 1)[0]
 descripcion = seleccion.split(" -- ", 1)[1]
 
-st.divider()
-
-st.markdown(
-    f"### {codigo} | {descripcion}"
-)
-
-st.caption(
-    f"Planta: {planta} | Centro SAP: {centro}"
-)
-
-
 
 # ============================================================
-# 19. FILTRO DE DATOS DE LA MATERIA PRIMA
-# ============================================================
-
-if vista == "Consumo":
-
-    datos_material = consumo_planta[
-        consumo_planta["Material"] == codigo
-    ].copy()
-
-    if datos_material.empty:
-        st.info("No existen registros de consumo para esta materia prima.")
-        st.stop()
-
-    unidades = sorted(
-        datos_material["Unidad"].dropna().unique().tolist()
-    )
-
-    if not unidades:
-        unidades = ["Sin unidad"]
-
-    if len(unidades) > 1:
-        unidad = st.selectbox(
-            "Unidad de medida",
-            unidades,
-            key=f"unidad_{centro}_{codigo}"
-        )
-    else:
-        unidad = unidades[0]
-
-    datos_material = datos_material[
-        datos_material["Unidad"] == unidad
-    ].copy()
-
-else:
-
-    datos_material = precios_planta[
-        precios_planta["Material"] == codigo
-    ].copy()
-
-    if datos_material.empty:
-        st.info("No existen compras para esta materia prima.")
-        st.stop()
-
-    monedas_disponibles = sorted(
-        datos_material["Moneda"].dropna().unique().tolist()
-    )
-
-    if not monedas_disponibles:
-        st.warning("No fue posible identificar la moneda de los precios.")
-        st.stop()
-
-    moneda = st.selectbox(
-        "Moneda de análisis",
-        monedas_disponibles,
-        key=f"moneda_{centro}_{codigo}"
-    )
-
-
-# ============================================================
-# 20. SELECCIÓN DE AÑOS Y MESES
+# 19. SELECCIÓN DE AÑOS Y MESES
 # ============================================================
 
 st.divider()
@@ -1338,6 +1300,76 @@ if not meses_seleccionados:
 nombres_meses = [
     MESES[m] for m in meses_seleccionados
 ]
+
+
+st.divider()
+
+st.markdown(
+    f"### {codigo} | {descripcion}"
+)
+
+st.caption(
+    f"Planta: {planta} | Centro SAP: {centro}"
+)
+
+
+# ============================================================
+# 20. FILTRO DE DATOS DE LA MATERIA PRIMA
+# ============================================================
+
+if vista == "Consumo":
+
+    datos_material = consumo_planta[
+        consumo_planta["Material"] == codigo
+    ].copy()
+
+    if datos_material.empty:
+        st.info("No existen registros de consumo para esta materia prima.")
+        st.stop()
+
+    unidades = sorted(
+        datos_material["Unidad"].dropna().unique().tolist()
+    )
+
+    if not unidades:
+        unidades = ["Sin unidad"]
+
+    if len(unidades) > 1:
+        unidad = st.selectbox(
+            "Unidad de medida",
+            unidades,
+            key=f"unidad_{centro}_{codigo}"
+        )
+    else:
+        unidad = unidades[0]
+
+    datos_material = datos_material[
+        datos_material["Unidad"] == unidad
+    ].copy()
+
+else:
+
+    datos_material = precios_planta[
+        precios_planta["Material"] == codigo
+    ].copy()
+
+    if datos_material.empty:
+        st.info("No existen compras para esta materia prima.")
+        st.stop()
+
+    monedas_disponibles = sorted(
+        datos_material["Moneda"].dropna().unique().tolist()
+    )
+
+    if not monedas_disponibles:
+        st.warning("No fue posible identificar la moneda de los precios.")
+        st.stop()
+
+    moneda = st.selectbox(
+        "Moneda de análisis",
+        monedas_disponibles,
+        key=f"moneda_{centro}_{codigo}"
+    )
 
 
 # ============================================================
@@ -1515,7 +1547,6 @@ if vista == "Consumo":
         "El promedio considera todos los meses seleccionados, "
         "incluyendo aquellos sin movimientos."
     )
-
 
 # ============================================================
 # 22. TABLA DE PRECIOS Y COMPARACIÓN
