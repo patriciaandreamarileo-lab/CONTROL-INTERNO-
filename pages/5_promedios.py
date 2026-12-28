@@ -1203,6 +1203,7 @@ st.caption(
 )
 
 
+
 # ============================================================
 # 19. FILTRO DE DATOS DE LA MATERIA PRIMA
 # ============================================================
@@ -1214,11 +1215,7 @@ if vista == "Consumo":
     ].copy()
 
     if datos_material.empty:
-
-        st.info(
-            "No existen registros de consumo para esta materia prima."
-        )
-
+        st.info("No existen registros de consumo para esta materia prima.")
         st.stop()
 
     unidades = sorted(
@@ -1229,24 +1226,17 @@ if vista == "Consumo":
         unidades = ["Sin unidad"]
 
     if len(unidades) > 1:
-
         unidad = st.selectbox(
             "Unidad de medida",
             unidades,
             key=f"unidad_{centro}_{codigo}"
         )
-
     else:
-
         unidad = unidades[0]
 
     datos_material = datos_material[
         datos_material["Unidad"] == unidad
     ].copy()
-
-    anios_disponibles = sorted(
-        datos_material["Año"].dropna().astype(int).unique().tolist()
-    )
 
 else:
 
@@ -1255,11 +1245,7 @@ else:
     ].copy()
 
     if datos_material.empty:
-
-        st.info(
-            "No existen compras para esta materia prima."
-        )
-
+        st.info("No existen compras para esta materia prima.")
         st.stop()
 
     monedas_disponibles = sorted(
@@ -1267,11 +1253,7 @@ else:
     )
 
     if not monedas_disponibles:
-
-        st.warning(
-            "No fue posible identificar la moneda de los precios."
-        )
-
+        st.warning("No fue posible identificar la moneda de los precios.")
         st.stop()
 
     moneda = st.selectbox(
@@ -1280,18 +1262,517 @@ else:
         key=f"moneda_{centro}_{codigo}"
     )
 
-    anios_disponibles = sorted(
-        datos_material["Año"].dropna().astype(int).unique().tolist()
+
+# ============================================================
+# 20. SELECCIÓN DE AÑOS Y MESES
+# ============================================================
+
+st.divider()
+st.markdown("## Período de análisis")
+
+st.markdown("### Seleccionar año")
+
+col_anio1, col_anio2 = st.columns(2)
+
+with col_anio1:
+    seleccionar_2026 = st.checkbox(
+        "2026",
+        value=True,
+        key=f"anio_2026_{vista}_{centro}_{codigo}"
     )
 
-
-if not anios_disponibles:
-
-    st.warning(
-        "No existen años disponibles para esta materia prima."
+with col_anio2:
+    seleccionar_2027 = st.checkbox(
+        "2027",
+        value=False,
+        key=f"anio_2027_{vista}_{centro}_{codigo}"
     )
 
+anios_seleccionados = []
+
+if seleccionar_2026:
+    anios_seleccionados.append(2026)
+
+if seleccionar_2027:
+    anios_seleccionados.append(2027)
+
+if not anios_seleccionados:
+    st.warning("Debes seleccionar al menos un año.")
     st.stop()
+
+
+st.markdown("### Seleccionar meses")
+
+st.caption(
+    "Marca uno o varios meses para consultar sus valores "
+    "y comparar los mismos meses entre años."
+)
+
+meses_seleccionados = []
+
+for fila in range(2):
+
+    columnas_meses = st.columns(6)
+
+    for posicion in range(6):
+
+        numero_mes = fila * 6 + posicion + 1
+
+        with columnas_meses[posicion]:
+
+            seleccionado = st.checkbox(
+                MESES[numero_mes],
+                value=True,
+                key=f"mes_{numero_mes}_{vista}_{centro}_{codigo}"
+            )
+
+            if seleccionado:
+                meses_seleccionados.append(numero_mes)
+
+meses_seleccionados.sort()
+
+if not meses_seleccionados:
+    st.warning("Debes seleccionar al menos un mes.")
+    st.stop()
+
+
+nombres_meses = [
+    MESES[m] for m in meses_seleccionados
+]
+
+
+# ============================================================
+# 21. CONSTRUIR TABLA DE CONSUMO Y COMPARACIÓN
+# ============================================================
+
+if vista == "Consumo":
+
+    st.divider()
+    st.markdown("## Consumo mensual")
+
+    registros = []
+
+    for anio in anios_seleccionados:
+
+        fila = {
+            "Año": str(anio)
+        }
+
+        datos_anio = datos_material[
+            datos_material["Año"] == anio
+        ].copy()
+
+        mensual = (
+            datos_anio[
+                datos_anio["Numero mes"].isin(meses_seleccionados)
+            ]
+            .groupby("Numero mes")["Cantidad SAP"]
+            .sum()
+            .to_dict()
+        )
+
+        consumos = []
+
+        for mes in meses_seleccionados:
+
+            # El consumo se presenta positivo.
+            valor = -mensual.get(mes, 0)
+            consumos.append(valor)
+
+            fila[MESES[mes]] = formato_numero(valor)
+
+        registros.append(fila)
+
+    tabla_consumo = pd.DataFrame(registros)
+
+    # Comparación entre los dos años seleccionados.
+    if len(anios_seleccionados) == 2:
+
+        anio_base = anios_seleccionados[0]
+        anio_comparar = anios_seleccionados[1]
+
+        datos_base = datos_material[
+            datos_material["Año"] == anio_base
+        ]
+
+        datos_comparar = datos_material[
+            datos_material["Año"] == anio_comparar
+        ]
+
+        mensual_base = (
+            datos_base.groupby("Numero mes")["Cantidad SAP"]
+            .sum().to_dict()
+        )
+
+        mensual_comparar = (
+            datos_comparar.groupby("Numero mes")["Cantidad SAP"]
+            .sum().to_dict()
+        )
+
+        fila_diferencia = {"Año": "Diferencia"}
+        fila_variacion = {"Año": "Variación %"}
+
+        for mes in meses_seleccionados:
+
+            valor_base = -mensual_base.get(mes, 0)
+            valor_comparar = -mensual_comparar.get(mes, 0)
+
+            diferencia = valor_comparar - valor_base
+
+            fila_diferencia[MESES[mes]] = formato_numero(
+                diferencia
+            )
+
+            if valor_base != 0:
+
+                variacion = (
+                    (valor_comparar - valor_base)
+                    / abs(valor_base)
+                ) * 100
+
+                fila_variacion[MESES[mes]] = (
+                    formato_numero(variacion) + "%"
+                )
+
+            elif valor_comparar == 0:
+
+                fila_variacion[MESES[mes]] = "0,00%"
+
+            else:
+
+                fila_variacion[MESES[mes]] = "N/A"
+
+        tabla_consumo = pd.concat(
+            [
+                tabla_consumo,
+                pd.DataFrame([
+                    fila_diferencia,
+                    fila_variacion
+                ])
+            ],
+            ignore_index=True
+        )
+
+    st.dataframe(
+        tabla_consumo,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Los meses sin movimientos SAP se consideran como cero. "
+        "La diferencia corresponde al segundo año seleccionado "
+        "menos el primero."
+    )
+
+    # --------------------------------------------------------
+    # RESUMEN DE CONSUMO POR AÑO
+    # --------------------------------------------------------
+
+    st.divider()
+    st.markdown("## Promedio de consumo del período")
+
+    columnas_metricas = st.columns(len(anios_seleccionados))
+
+    for i, anio in enumerate(anios_seleccionados):
+
+        datos_anio = datos_material[
+            (datos_material["Año"] == anio)
+            & (
+                datos_material["Numero mes"].isin(
+                    meses_seleccionados
+                )
+            )
+        ]
+
+        mensual = (
+            datos_anio.groupby("Numero mes")["Cantidad SAP"]
+            .sum().to_dict()
+        )
+
+        consumos = [
+            -mensual.get(mes, 0)
+            for mes in meses_seleccionados
+        ]
+
+        total = sum(consumos)
+        promedio = total / len(meses_seleccionados)
+
+        with columnas_metricas[i]:
+
+            st.markdown(f"### {anio}")
+
+            st.metric(
+                "Consumo total",
+                f"{formato_numero(total)} {unidad}"
+            )
+
+            st.metric(
+                "Promedio mensual",
+                f"{formato_numero(promedio)} {unidad}"
+            )
+
+    st.caption(
+        "El promedio considera todos los meses seleccionados, "
+        "incluyendo aquellos sin movimientos."
+    )
+
+
+# ============================================================
+# 22. TABLA DE PRECIOS Y COMPARACIÓN
+# ============================================================
+
+else:
+
+    st.divider()
+    st.markdown("## Evolución mensual de precios")
+
+    registros = []
+    precios_por_anio = {}
+
+    for anio in anios_seleccionados:
+
+        fila = {
+            "Año": str(anio)
+        }
+
+        datos_anio = datos_material[
+            (datos_material["Año"] == anio)
+            & (datos_material["Moneda"] == moneda)
+            & (
+                datos_material["Numero mes"].isin(
+                    meses_seleccionados
+                )
+            )
+        ].copy()
+
+        mensual = (
+            datos_anio.groupby("Numero mes")["Precio unitario"]
+            .mean().to_dict()
+        )
+
+        precios_por_anio[anio] = mensual
+
+        for mes in meses_seleccionados:
+
+            precio = mensual.get(mes)
+
+            if precio is None or pd.isna(precio):
+                fila[MESES[mes]] = "Sin compras"
+            else:
+                fila[MESES[mes]] = formato_numero(precio)
+
+        registros.append(fila)
+
+    tabla_precios = pd.DataFrame(registros)
+
+    # Comparación entre los dos años seleccionados.
+    if len(anios_seleccionados) == 2:
+
+        anio_base = anios_seleccionados[0]
+        anio_comparar = anios_seleccionados[1]
+
+        fila_diferencia = {"Año": "Diferencia"}
+        fila_variacion = {"Año": "Variación %"}
+
+        for mes in meses_seleccionados:
+
+            precio_base = precios_por_anio[anio_base].get(mes)
+            precio_comparar = precios_por_anio[anio_comparar].get(mes)
+
+            if (
+                precio_base is not None
+                and precio_comparar is not None
+                and pd.notna(precio_base)
+                and pd.notna(precio_comparar)
+            ):
+
+                diferencia = precio_comparar - precio_base
+
+                fila_diferencia[MESES[mes]] = formato_numero(
+                    diferencia
+                )
+
+                if precio_base != 0:
+
+                    variacion = (
+                        diferencia / abs(precio_base)
+                    ) * 100
+
+                    fila_variacion[MESES[mes]] = (
+                        formato_numero(variacion) + "%"
+                    )
+
+                else:
+
+                    fila_variacion[MESES[mes]] = "N/A"
+
+            else:
+
+                fila_diferencia[MESES[mes]] = "Sin comparación"
+                fila_variacion[MESES[mes]] = "Sin comparación"
+
+        tabla_precios = pd.concat(
+            [
+                tabla_precios,
+                pd.DataFrame([
+                    fila_diferencia,
+                    fila_variacion
+                ])
+            ],
+            ignore_index=True
+        )
+
+    tabla_precios.insert(
+        0,
+        "Materia prima",
+        f"{codigo} | {descripcion}"
+    )
+
+    st.dataframe(
+        tabla_precios,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Los valores corresponden al promedio simple de los precios "
+        "unitarios registrados en cada mes. Los meses sin compras "
+        "se muestran como «Sin compras»."
+    )
+
+    # --------------------------------------------------------
+    # RESUMEN DE PRECIOS POR AÑO
+    # --------------------------------------------------------
+
+    st.divider()
+    st.markdown("## Promedio de precios del período")
+
+    columnas_metricas = st.columns(len(anios_seleccionados))
+
+    for i, anio in enumerate(anios_seleccionados):
+
+        precios_mensuales = [
+            precios_por_anio[anio][mes]
+            for mes in meses_seleccionados
+            if mes in precios_por_anio[anio]
+            and pd.notna(precios_por_anio[anio][mes])
+        ]
+
+        promedio = (
+            float(np.mean(precios_mensuales))
+            if precios_mensuales
+            else np.nan
+        )
+
+        minimo = (
+            float(np.min(precios_mensuales))
+            if precios_mensuales
+            else np.nan
+        )
+
+        maximo = (
+            float(np.max(precios_mensuales))
+            if precios_mensuales
+            else np.nan
+        )
+
+        with columnas_metricas[i]:
+
+            st.markdown(f"### {anio}")
+
+            st.metric(
+                "Precio promedio mensual",
+                f"{formato_numero(promedio)} {moneda}"
+            )
+
+            st.metric(
+                "Precio mínimo mensual",
+                f"{formato_numero(minimo)} {moneda}"
+            )
+
+            st.metric(
+                "Precio máximo mensual",
+                f"{formato_numero(maximo)} {moneda}"
+            )
+
+            st.caption(
+                f"Meses con compras: {len(precios_mensuales)}"
+            )
+
+    # --------------------------------------------------------
+    # DETALLE DE COMPRAS
+    # --------------------------------------------------------
+
+    st.divider()
+    st.markdown("## Detalle de compras")
+
+    detalle_compras = datos_material[
+        (datos_material["Año"].isin(anios_seleccionados))
+        & (
+            datos_material["Numero mes"].isin(
+                meses_seleccionados
+            )
+        )
+        & (datos_material["Moneda"] == moneda)
+    ].copy()
+
+    if not detalle_compras.empty:
+
+        columnas_detalle = [
+            "Fecha",
+            "OC",
+            "Proveedor",
+            "Cantidad",
+            "Precio_CLP",
+            "USD_CLP",
+            "Precio unitario",
+            "Moneda"
+        ]
+
+        columnas_detalle = [
+            c for c in columnas_detalle
+            if c in detalle_compras.columns
+        ]
+
+        detalle = detalle_compras[
+            columnas_detalle
+        ].copy()
+
+        detalle = detalle.rename(columns={
+            "Fecha": "Fecha de contabilización",
+            "OC": "Orden de compra",
+            "Proveedor": "Código proveedor",
+            "Cantidad": "Cantidad comprada",
+            "Precio_CLP": "Precio unitario CLP",
+            "USD_CLP": "Tipo de cambio",
+            "Precio unitario": "Precio unitario de análisis"
+        })
+
+        detalle = detalle.sort_values(
+            "Fecha de contabilización",
+            ascending=False
+        )
+
+        st.dataframe(
+            detalle,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info(
+            "No existen compras registradas para los años y meses seleccionados."
+        )
+
+    if moneda == "USD":
+
+        st.info(
+            "Los precios USD son estimaciones convertidas desde el "
+            "importe contable en CLP utilizando el dólar observado "
+            "de la fecha de contabilización."
+        )
 
 
 # ============================================================
