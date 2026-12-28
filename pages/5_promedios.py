@@ -1,14 +1,12 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import plotly.express as px
 import requests
 import re
 import unicodedata
 
 from io import BytesIO
 from datetime import date
-
 
 from modules.github_storage import descargar_archivo_github
 from modules.navegacion import configurar_navegacion
@@ -50,6 +48,8 @@ MESES = {
     12: "Diciembre"
 }
 
+ORDEN_MESES = list(MESES.keys())
+
 MATERIALES_USD = {
     "E002": {
         "20012178", "20013593", "40002791", "40003233",
@@ -78,7 +78,7 @@ URL_DOLAR = "https://mindicador.cl/api/dolar/{anio}"
 
 
 # ============================================================
-# 2. COLORES DE LAS PLANTAS
+# 2. COLORES
 # ============================================================
 
 COLORES_PLANTAS = {
@@ -104,43 +104,47 @@ COLORES_PLANTAS = {
 st.markdown("""
 <style>
 
-/* FONDO GENERAL BLANCO */
+/* FONDO GENERAL */
 
 .stApp {
     background-color: #FFFFFF;
 }
 
 .main .block-container {
-    padding-top: 1rem;
+    padding-top: 1.2rem;
     padding-bottom: 3rem;
     max-width: 1600px;
 }
+
+/* TÍTULOS */
 
 h1, h2, h3 {
     color: #173C5B;
 }
 
+/* DESCRIPCIÓN */
+
 .descripcion {
     color: #718096;
     font-size: 15px;
-    margin-bottom: 28px;
+    margin-bottom: 25px;
 }
 
-/* MÉTRICAS */
+/* TARJETAS DE MÉTRICAS */
 
 div[data-testid="stMetric"] {
-    background: white;
+    background: #FFFFFF;
     padding: 18px;
     border-radius: 10px;
     border: 1px solid #DCE5EF;
 }
 
-/* BOTONES */
+/* BOTONES GENERALES */
 
 div.stButton > button {
     width: 100%;
     min-height: 46px;
-    background-color: white;
+    background-color: #FFFFFF;
     color: #263746;
     border: 1px solid #D9E0E8;
     border-radius: 10px;
@@ -152,6 +156,92 @@ div.stButton > button:hover {
     background-color: #EAF1F7;
     border-color: #245B7C;
     color: #173B59;
+}
+
+/* TARJETAS PRINCIPALES */
+
+div.st-key-card_consumo button,
+div.st-key-card_precios button {
+    min-height: 150px;
+    border-radius: 14px;
+    border: 1px solid #DCE5EF;
+    background: linear-gradient(
+        120deg,
+        #FFFFFF,
+        #F4F7FA
+    );
+    color: #173B59;
+    font-size: 23px;
+    font-weight: 750;
+    box-shadow: 0 3px 10px rgba(20, 50, 75, 0.06);
+}
+
+div.st-key-card_consumo button:hover,
+div.st-key-card_precios button:hover {
+    background: #EDF4F9;
+    border-color: #245A91;
+    color: #173B59;
+}
+
+/* TARJETAS DE PLANTAS */
+
+div.st-key-btn_rio_loa button {
+    background: linear-gradient(
+        110deg,
+        #25834F,
+        #173B59
+    );
+    color: white;
+    border: none;
+    min-height: 75px;
+}
+
+div.st-key-btn_prillex button {
+    background: linear-gradient(
+        110deg,
+        #E0B52F,
+        #173B59
+    );
+    color: white;
+    border: none;
+    min-height: 75px;
+}
+
+div.st-key-btn_punta_teatinos button {
+    background: linear-gradient(
+        110deg,
+        #2875B9,
+        #173B59
+    );
+    color: white;
+    border: none;
+    min-height: 75px;
+}
+
+div.st-key-btn_rio_loa button:hover,
+div.st-key-btn_prillex button:hover,
+div.st-key-btn_punta_teatinos button:hover {
+    filter: brightness(1.08);
+    color: white;
+}
+
+/* TABLAS */
+
+div[data-testid="stDataFrame"] {
+    border: 1px solid #E1E7ED;
+    border-radius: 8px;
+}
+
+/* SELECTORES */
+
+div[data-baseweb="select"] {
+    border-radius: 8px;
+}
+
+/* SEPARADORES */
+
+hr {
+    border-color: #E1E7ED;
 }
 
 </style>
@@ -265,6 +355,11 @@ def limpiar_columnas(df):
     ]
 
     return df
+
+
+def obtener_nombre_mes(numero):
+
+    return MESES.get(int(numero), "")
 
 
 # ============================================================
@@ -440,9 +535,8 @@ def preparar_consumo(df):
         & (resultado["Material"] != "")
     ].copy()
 
-    resultado["Mes"] = (
-        resultado["Fecha"].dt.to_period("M").dt.to_timestamp()
-    )
+    resultado["Año"] = resultado["Fecha"].dt.year
+    resultado["Numero mes"] = resultado["Fecha"].dt.month
 
     return resultado
 
@@ -574,17 +668,15 @@ def preparar_precios(df, tc):
 
     agrupado["Fecha"] = pd.to_datetime(
         agrupado["Fecha"],
-        errors="coerce",
-        utc=True
-    ).dt.tz_convert(None)
+        errors="coerce"
+    )
 
     tc = tc.copy()
 
     tc["Fecha_TC"] = pd.to_datetime(
         tc["Fecha_TC"],
-        errors="coerce",
-        utc=True
-    ).dt.tz_convert(None)
+        errors="coerce"
+    )
 
     agrupado = agrupado.dropna(
         subset=["Fecha"]
@@ -627,11 +719,170 @@ def preparar_precios(df, tc):
         {v: k for k, v in CENTROS.items()}
     )
 
+    agrupado["Año"] = agrupado["Fecha"].dt.year
+    agrupado["Numero mes"] = agrupado["Fecha"].dt.month
+
     return agrupado
 
 
 # ============================================================
-# 9. ENCABEZADO PRINCIPAL
+# 9. FUNCIONES DE TABLAS Y PROMEDIOS
+# ============================================================
+
+def construir_tabla_consumo(datos, codigo, descripcion, unidad, anio):
+
+    meses = list(range(1, 13))
+
+    datos_anio = datos[
+        (datos["Material"] == codigo)
+        & (datos["Unidad"] == unidad)
+        & (datos["Año"] == anio)
+    ].copy()
+
+    mensual = (
+        datos_anio
+        .groupby("Numero mes")["Cantidad SAP"]
+        .sum()
+        .to_dict()
+    )
+
+    valores = {}
+
+    for mes in meses:
+
+        cantidad = mensual.get(mes, 0)
+
+        # El consumo se presenta positivo.
+        valores[MESES[mes]] = -cantidad
+
+    tabla = pd.DataFrame([valores])
+
+    tabla.insert(
+        0,
+        "Materia prima",
+        f"{codigo} | {descripcion}"
+    )
+
+    return tabla
+
+
+def construir_tabla_precios(datos, codigo, anio, moneda):
+
+    meses = list(range(1, 13))
+
+    datos_anio = datos[
+        (datos["Material"] == codigo)
+        & (datos["Año"] == anio)
+        & (datos["Moneda"] == moneda)
+    ].copy()
+
+    mensual = (
+        datos_anio
+        .groupby("Numero mes")["Precio unitario"]
+        .mean()
+        .to_dict()
+    )
+
+    valores = {}
+
+    for mes in meses:
+
+        precio = mensual.get(mes)
+
+        if precio is None or pd.isna(precio):
+            valores[MESES[mes]] = "Sin compras"
+        else:
+            valores[MESES[mes]] = formato_numero(precio)
+
+    tabla = pd.DataFrame([valores])
+
+    return tabla
+
+
+def calcular_periodo_consumo(datos, codigo, unidad, anio, mes_inicio, mes_fin):
+
+    meses_periodo = list(range(mes_inicio, mes_fin + 1))
+
+    datos_periodo = datos[
+        (datos["Material"] == codigo)
+        & (datos["Unidad"] == unidad)
+        & (datos["Año"] == anio)
+        & (datos["Numero mes"].isin(meses_periodo))
+    ].copy()
+
+    mensual = (
+        datos_periodo
+        .groupby("Numero mes")["Cantidad SAP"]
+        .sum()
+        .to_dict()
+    )
+
+    consumos = []
+
+    for mes in meses_periodo:
+
+        cantidad = mensual.get(mes, 0)
+
+        consumos.append(-cantidad)
+
+    total = sum(consumos)
+
+    promedio = (
+        total / len(meses_periodo)
+        if meses_periodo
+        else 0
+    )
+
+    return total, promedio, len(meses_periodo)
+
+
+def calcular_periodo_precios(datos, codigo, anio, mes_inicio, mes_fin, moneda):
+
+    meses_periodo = list(range(mes_inicio, mes_fin + 1))
+
+    datos_periodo = datos[
+        (datos["Material"] == codigo)
+        & (datos["Año"] == anio)
+        & (datos["Numero mes"].isin(meses_periodo))
+        & (datos["Moneda"] == moneda)
+    ].copy()
+
+    mensual = (
+        datos_periodo
+        .groupby("Numero mes")["Precio unitario"]
+        .mean()
+        .to_dict()
+    )
+
+    precios_mensuales = [
+        mensual[mes]
+        for mes in meses_periodo
+        if mes in mensual and pd.notna(mensual[mes])
+    ]
+
+    promedio = (
+        float(np.mean(precios_mensuales))
+        if precios_mensuales
+        else np.nan
+    )
+
+    minimo = (
+        float(np.min(precios_mensuales))
+        if precios_mensuales
+        else np.nan
+    )
+
+    maximo = (
+        float(np.max(precios_mensuales))
+        if precios_mensuales
+        else np.nan
+    )
+
+    return promedio, minimo, maximo, len(precios_mensuales)
+
+
+# ============================================================
+# 10. ENCABEZADO PRINCIPAL
 # ============================================================
 
 st.markdown(
@@ -646,8 +897,8 @@ st.markdown(
 st.markdown(
     """
     <div class="descripcion">
-        Consulta los promedios históricos de consumo y precios
-        de compra por materia prima y período seleccionado.
+        Consulta el comportamiento mensual y los promedios históricos
+        de consumo y precios de compra por materia prima.
     </div>
     """,
     unsafe_allow_html=True
@@ -660,7 +911,7 @@ if st.button("🔄 Actualizar datos"):
 
 
 # ============================================================
-# 10. CARGAR INFORMACIÓN
+# 11. CARGAR INFORMACIÓN
 # ============================================================
 
 try:
@@ -672,8 +923,18 @@ try:
 
         consumo = preparar_consumo(consumo_raw)
 
+        columna_fecha_precios = buscar_columna(
+            precios_raw,
+            ["Fecha contabiliz."]
+        )
+
+        if columna_fecha_precios is None:
+            raise ValueError(
+                "No se encontró la columna Fecha contabiliz. en precios."
+            )
+
         fechas_precios = pd.to_datetime(
-            precios_raw["Fecha contabiliz."],
+            precios_raw[columna_fecha_precios],
             errors="coerce",
             dayfirst=True,
             utc=True
@@ -686,12 +947,12 @@ try:
                 "No existen fechas válidas en el archivo de precios."
             )
 
-        anios = range(
+        anios_dolar = range(
             int(fechas_validas.min().year),
             int(max(date.today().year, fechas_validas.max().year)) + 1
         )
 
-        dolar = obtener_dolar(list(anios))
+        dolar = obtener_dolar(list(anios_dolar))
 
         precios = preparar_precios(
             precios_raw,
@@ -714,56 +975,123 @@ except Exception as error:
 
 
 # ============================================================
-# 11. SELECCIÓN DE PLANTA
+# 12. SELECCIÓN DE TIPO DE ANÁLISIS
 # ============================================================
 
-st.divider()
+if "vista_promedios" not in st.session_state:
+    st.session_state["vista_promedios"] = None
 
 if "planta_promedios" not in st.session_state:
     st.session_state["planta_promedios"] = "Río Loa"
+
+
+if st.session_state["vista_promedios"] is None:
+
+    st.markdown("## Selecciona el tipo de análisis")
+
+    st.caption(
+        "Elige si deseas consultar los promedios de consumo "
+        "o los precios de compra."
+    )
+
+    col1, col2 = st.columns(2, gap="large")
+
+    with col1:
+
+        if st.button(
+            "📊  CONSUMO",
+            key="card_consumo",
+            use_container_width=True
+        ):
+
+            st.session_state["vista_promedios"] = "Consumo"
+            st.rerun()
+
+    with col2:
+
+        if st.button(
+            "💰  PRECIOS",
+            key="card_precios",
+            use_container_width=True
+        ):
+
+            st.session_state["vista_promedios"] = "Precios"
+            st.rerun()
+
+    st.stop()
+
+
+# ============================================================
+# 13. ENCABEZADO DE ANÁLISIS
+# ============================================================
+
+vista = st.session_state["vista_promedios"]
+
+col_titulo, col_volver = st.columns([5, 1])
+
+with col_titulo:
+
+    if vista == "Consumo":
+        st.markdown("## 📊 Análisis de consumo")
+    else:
+        st.markdown("## 💰 Análisis de precios")
+
+with col_volver:
+
+    if st.button("← Volver", key="volver_inicio"):
+        st.session_state["vista_promedios"] = None
+        st.rerun()
+
+
+# ============================================================
+# 14. SELECCIÓN DE PLANTA
+# ============================================================
+
+st.markdown("### Seleccionar planta")
 
 col1, col2, col3 = st.columns(3, gap="medium")
 
 with col1:
 
     if st.button(
-        "RÍO LOA",
+        "🏭  RÍO LOA",
         key="btn_rio_loa",
         use_container_width=True
     ):
+
         st.session_state["planta_promedios"] = "Río Loa"
         st.rerun()
 
 with col2:
 
     if st.button(
-        "PRILLEX",
+        "🏭  PRILLEX",
         key="btn_prillex",
         use_container_width=True
     ):
+
         st.session_state["planta_promedios"] = "Prillex"
         st.rerun()
 
 with col3:
 
     if st.button(
-        "PUNTA TEATINOS",
+        "🏭  PUNTA TEATINOS",
         key="btn_punta_teatinos",
         use_container_width=True
     ):
+
         st.session_state["planta_promedios"] = "Punta Teatinos"
         st.rerun()
 
 
 planta = st.session_state["planta_promedios"]
-
 centro = CENTROS[planta]
-
 colores = COLORES_PLANTAS[planta]
 
 
 # ============================================================
-# 12. ENCABEZADO VISUAL DE PLANTA
+# 15. ENCABEZADO VISUAL DE PLANTA
 # ============================================================
 
 st.html(f"""
@@ -773,11 +1101,11 @@ st.html(f"""
         {colores['inicio']},
         {colores['fin']}
     );
-    padding: 28px;
+    padding: 24px 28px;
     border-radius: 13px;
-    margin-top: 30px;
-    margin-bottom: 28px;
-    min-height: 165px;
+    margin-top: 22px;
+    margin-bottom: 24px;
+    min-height: 135px;
     box-sizing: border-box;
 ">
 
@@ -786,16 +1114,16 @@ st.html(f"""
         font-size: 12px;
         font-weight: 750;
         letter-spacing: 1.5px;
-        margin-bottom: 18px;
+        margin-bottom: 15px;
     ">
-        ANÁLISIS DE PROMEDIOS DE CONSUMO Y PRECIOS
+        ANÁLISIS DE {vista.upper()}
     </div>
 
     <h2 style="
         color: white;
-        font-size: 29px;
+        font-size: 28px;
         font-weight: 750;
-        margin: 0 0 15px 0;
+        margin: 0 0 12px 0;
     ">
         {planta.upper()}
     </h2>
@@ -813,7 +1141,7 @@ st.html(f"""
 
 
 # ============================================================
-# 13. FILTRAR INFORMACIÓN DE LA PLANTA
+# 16. FILTRAR INFORMACIÓN DE LA PLANTA
 # ============================================================
 
 consumo_planta = consumo[
@@ -824,79 +1152,9 @@ precios_planta = precios[
     precios["Centro"] == centro
 ].copy()
 
-if consumo_planta.empty and precios_planta.empty:
-
-    st.warning(
-        f"No existen registros para {planta}."
-    )
-
-    st.stop()
-
 
 # ============================================================
-# 14. FILTRO DE PERÍODO
-# ============================================================
-
-fechas_disponibles = []
-
-if not consumo_planta.empty:
-
-    fechas_disponibles.extend(
-        consumo_planta["Fecha"].dropna().tolist()
-    )
-
-if not precios_planta.empty:
-
-    fechas_disponibles.extend(
-        precios_planta["Fecha"].dropna().tolist()
-    )
-
-fecha_minima = min(fechas_disponibles).date()
-fecha_maxima = max(fechas_disponibles).date()
-
-st.subheader("Período de análisis")
-
-col1, col2 = st.columns(2)
-
-with col1:
-
-    fecha_inicio = st.date_input(
-        "Fecha inicial",
-        value=fecha_minima,
-        min_value=fecha_minima,
-        max_value=fecha_maxima
-    )
-
-with col2:
-
-    fecha_fin = st.date_input(
-        "Fecha final",
-        value=fecha_maxima,
-        min_value=fecha_minima,
-        max_value=fecha_maxima
-    )
-
-if fecha_inicio > fecha_fin:
-
-    st.error(
-        "La fecha inicial no puede ser posterior a la fecha final."
-    )
-
-    st.stop()
-
-consumo_planta = consumo_planta[
-    (consumo_planta["Fecha"].dt.date >= fecha_inicio)
-    & (consumo_planta["Fecha"].dt.date <= fecha_fin)
-].copy()
-
-precios_planta = precios_planta[
-    (precios_planta["Fecha"].dt.date >= fecha_inicio)
-    & (precios_planta["Fecha"].dt.date <= fecha_fin)
-].copy()
-
-
-# ============================================================
-# 15. CATÁLOGO DE MATERIAS PRIMAS
+# 17. CATÁLOGO DE MATERIAS PRIMAS
 # ============================================================
 
 catalogos = []
@@ -914,7 +1172,7 @@ for df in [consumo_planta, precios_planta]:
 if not catalogos:
 
     st.warning(
-        "No existen registros en el período seleccionado."
+        f"No existen registros para {planta}."
     )
 
     st.stop()
@@ -949,16 +1207,15 @@ catalogo["Opcion"] = (
 
 
 # ============================================================
-# 16. BUSCADOR DE MATERIA PRIMA
+# 18. BUSCADOR DE MATERIA PRIMA
 # ============================================================
 
-st.divider()
-
-st.subheader("Seleccionar materia prima")
+st.markdown("### Buscar materia prima")
 
 busqueda = st.text_input(
-    "Buscar por código SAP o descripción",
-    placeholder="Ejemplo: 50002390 o nitrato de amonio"
+    "Código SAP o descripción",
+    placeholder="Ejemplo: 50002390 o nitrato de amonio",
+    key=f"busqueda_{vista}_{centro}"
 )
 
 catalogo_filtrado = catalogo.copy()
@@ -990,358 +1247,398 @@ if catalogo_filtrado.empty:
     st.stop()
 
 seleccion = st.selectbox(
-    "Materia prima",
-    catalogo_filtrado["Opcion"].tolist()
+    "Seleccionar materia prima",
+    catalogo_filtrado["Opcion"].tolist(),
+    key=f"material_{vista}_{centro}"
 )
 
 codigo = seleccion.split(" -- ", 1)[0]
-
 descripcion = seleccion.split(" -- ", 1)[1]
 
 
-# ============================================================
-# 17. FILTRAR MATERIAL
-# ============================================================
-
-consumo_material = consumo_planta[
-    consumo_planta["Material"] == codigo
-].copy()
-
-precios_material = precios_planta[
-    precios_planta["Material"] == codigo
-].copy()
-
 st.divider()
 
-st.subheader(f"{codigo} | {descripcion}")
+st.markdown(
+    f"### {codigo} | {descripcion}"
+)
 
 st.caption(
-    f"Planta: {planta} | "
-    f"Período: {fecha_inicio.strftime('%d/%m/%Y')} "
-    f"al {fecha_fin.strftime('%d/%m/%Y')}"
+    f"Planta: {planta} | Centro SAP: {centro}"
 )
 
 
 # ============================================================
-# 18. ANÁLISIS DE CONSUMO
+# 19. FILTRO DE AÑO
 # ============================================================
 
-st.markdown("## 📊 Promedio de consumo")
+if vista == "Consumo":
 
-if not consumo_material.empty:
+    datos_material = consumo_planta[
+        consumo_planta["Material"] == codigo
+    ].copy()
+
+    if datos_material.empty:
+
+        st.info(
+            "No existen registros de consumo para esta materia prima."
+        )
+
+        st.stop()
 
     unidades = sorted(
-        consumo_material["Unidad"].dropna().unique().tolist()
+        datos_material["Unidad"].dropna().unique().tolist()
     )
+
+    if not unidades:
+        unidades = ["Sin unidad"]
 
     if len(unidades) > 1:
 
-        st.warning(
-            "Esta materia prima presenta más de una unidad de medida. "
-            "Selecciona una para evitar mezclar cantidades incompatibles."
-        )
-
         unidad = st.selectbox(
-            "Unidad de medida del consumo",
+            "Unidad de medida",
             unidades,
-            key="unidad_consumo_promedios"
+            key=f"unidad_{centro}_{codigo}"
         )
 
     else:
 
-        unidad = unidades[0] if unidades else "Sin unidad"
+        unidad = unidades[0]
 
-    consumo_material = consumo_material[
-        consumo_material["Unidad"] == unidad
+    datos_material = datos_material[
+        datos_material["Unidad"] == unidad
     ].copy()
 
-    consumo_mensual = (
-        consumo_material
-        .groupby("Mes", as_index=False)
-        .agg(
-            Cantidad_SAP=("Cantidad SAP", "sum"),
-            Movimientos=("Movimiento", "count")
+    anios_disponibles = sorted(
+        datos_material["Año"].dropna().astype(int).unique().tolist()
+    )
+
+else:
+
+    datos_material = precios_planta[
+        precios_planta["Material"] == codigo
+    ].copy()
+
+    if datos_material.empty:
+
+        st.info(
+            "No existen compras para esta materia prima."
         )
+
+        st.stop()
+
+    monedas_disponibles = sorted(
+        datos_material["Moneda"].dropna().unique().tolist()
     )
 
-    consumo_mensual["Consumo"] = (
-        -consumo_mensual["Cantidad_SAP"]
+    if not monedas_disponibles:
+
+        st.warning(
+            "No fue posible identificar la moneda de los precios."
+        )
+
+        st.stop()
+
+    moneda = st.selectbox(
+        "Moneda de análisis",
+        monedas_disponibles,
+        key=f"moneda_{centro}_{codigo}"
     )
 
-    consumo_mensual = consumo_mensual.sort_values("Mes")
-
-    promedio_consumo = (
-        consumo_mensual["Consumo"].mean()
-        if not consumo_mensual.empty
-        else np.nan
+    anios_disponibles = sorted(
+        datos_material["Año"].dropna().astype(int).unique().tolist()
     )
 
-    consumo_total = consumo_mensual["Consumo"].sum()
+
+if not anios_disponibles:
+
+    st.warning(
+        "No existen años disponibles para esta materia prima."
+    )
+
+    st.stop()
+
+
+# ============================================================
+# 20. SELECTORES DE PERÍODO
+# ============================================================
+
+st.markdown("### Período de análisis")
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+
+    anio = st.selectbox(
+        "Año",
+        anios_disponibles,
+        index=len(anios_disponibles) - 1,
+        key=f"anio_{vista}_{centro}_{codigo}"
+    )
+
+with col2:
+
+    mes_inicio = st.selectbox(
+        "Mes inicial",
+        options=ORDEN_MESES,
+        format_func=lambda x: MESES[x],
+        index=0,
+        key=f"mes_inicio_{vista}_{centro}_{codigo}"
+    )
+
+with col3:
+
+    mes_fin = st.selectbox(
+        "Mes final",
+        options=ORDEN_MESES,
+        format_func=lambda x: MESES[x],
+        index=11,
+        key=f"mes_fin_{vista}_{centro}_{codigo}"
+    )
+
+
+if mes_inicio > mes_fin:
+
+    st.error(
+        "El mes inicial no puede ser posterior al mes final."
+    )
+
+    st.stop()
+
+
+# ============================================================
+# 21. TABLA MENSUAL DE CONSUMO
+# ============================================================
+
+if vista == "Consumo":
+
+    st.divider()
+
+    st.markdown("## Consumo mensual")
+
+    tabla_consumo = construir_tabla_consumo(
+        consumo_planta,
+        codigo,
+        descripcion,
+        unidad,
+        int(anio)
+    )
+
+    tabla_consumo = tabla_consumo.rename(
+        columns={
+            "Materia prima": "Materia prima"
+        }
+    )
+
+    st.dataframe(
+        tabla_consumo.style.format({
+            mes: lambda x: formato_numero(x)
+            for mes in MESES.values()
+        }),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Los meses sin movimientos SAP se consideran como cero."
+    )
+
+    # --------------------------------------------------------
+    # PROMEDIO DEL PERÍODO
+    # --------------------------------------------------------
+
+    st.divider()
+
+    st.markdown("## Promedio de consumo del período")
+
+    total, promedio, cantidad_meses = calcular_periodo_consumo(
+        consumo_planta,
+        codigo,
+        unidad,
+        int(anio),
+        mes_inicio,
+        mes_fin
+    )
 
     c1, c2, c3 = st.columns(3)
 
     c1.metric(
         "Consumo total del período",
-        f"{formato_numero(consumo_total)} {unidad}"
+        f"{formato_numero(total)} {unidad}"
     )
 
     c2.metric(
-        "Consumo mensual promedio",
-        f"{formato_numero(promedio_consumo)} {unidad}"
+        "Promedio mensual",
+        f"{formato_numero(promedio)} {unidad}"
     )
 
     c3.metric(
-        "Meses con movimientos",
-        f"{len(consumo_mensual):,}"
+        "Meses considerados",
+        str(cantidad_meses)
     )
 
     st.caption(
-        "El promedio se calcula sobre los meses que presentan "
-        "movimientos SAP. Los meses sin registros no se consideran como cero."
+        f"Período: {MESES[mes_inicio]} a {MESES[mes_fin]} de {anio}. "
+        "El promedio considera todos los meses del período, "
+        "incluyendo aquellos sin movimientos."
     )
 
-    fig_consumo = px.line(
-        consumo_mensual,
-        x="Mes",
-        y="Consumo",
-        markers=True,
-        labels={
-            "Mes": "Mes",
-            "Consumo": f"Consumo ({unidad})"
-        },
-        title="Evolución mensual del consumo"
+
+# ============================================================
+# 22. TABLA MENSUAL DE PRECIOS
+# ============================================================
+
+else:
+
+    st.divider()
+
+    st.markdown("## Evolución mensual de precios")
+
+    tabla_precios = construir_tabla_precios(
+        precios_planta,
+        codigo,
+        int(anio),
+        moneda
     )
 
-    fig_consumo.update_traces(
-        line=dict(color="#245A91", width=3),
-        marker=dict(size=9)
+    tabla_precios.insert(
+        0,
+        "Materia prima",
+        f"{codigo} | {descripcion}"
     )
 
-    fig_consumo.update_layout(
-        height=400,
-        paper_bgcolor="white",
-        plot_bgcolor="white",
-        xaxis_title="Mes",
-        yaxis_title=f"Consumo ({unidad})",
-        xaxis=dict(
-            tickformat="%b %Y",
-            showgrid=False
-        ),
-        yaxis=dict(
-            gridcolor="#E2E8F0"
+    st.dataframe(
+        tabla_precios,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.caption(
+        "Se presenta el precio unitario promedio de las compras "
+        "registradas en cada mes. Los meses sin compras se identifican "
+        "como «Sin compras»."
+    )
+
+    # --------------------------------------------------------
+    # PROMEDIO DEL PERÍODO
+    # --------------------------------------------------------
+
+    st.divider()
+
+    st.markdown("## Promedio de precios del período")
+
+    promedio, minimo, maximo, meses_con_compras = (
+        calcular_periodo_precios(
+            precios_planta,
+            codigo,
+            int(anio),
+            mes_inicio,
+            mes_fin,
+            moneda
         )
     )
 
-    st.plotly_chart(
-        fig_consumo,
-        use_container_width=True
+    c1, c2, c3 = st.columns(3)
+
+    c1.metric(
+        "Precio promedio mensual",
+        f"{formato_numero(promedio)} {moneda}"
     )
 
-    with st.expander("Ver detalle mensual del consumo"):
+    c2.metric(
+        "Precio mínimo mensual",
+        f"{formato_numero(minimo)} {moneda}"
+    )
 
-        detalle_consumo = consumo_mensual.copy()
+    c3.metric(
+        "Precio máximo mensual",
+        f"{formato_numero(maximo)} {moneda}"
+    )
 
-        detalle_consumo["Mes"] = (
-            detalle_consumo["Mes"].dt.strftime("%m/%Y")
+    st.caption(
+        f"Período: {MESES[mes_inicio]} a {MESES[mes_fin]} de {anio}. "
+        f"Se consideran {meses_con_compras} meses con compras registradas. "
+        "Los meses sin compras no se consideran como precio cero."
+    )
+
+    # --------------------------------------------------------
+    # DETALLE DE COMPRAS
+    # --------------------------------------------------------
+
+    st.divider()
+
+    st.markdown("## Detalle de compras")
+
+    detalle_compras = precios_planta[
+        (precios_planta["Material"] == codigo)
+        & (precios_planta["Año"] == int(anio))
+        & (precios_planta["Numero mes"].between(
+            mes_inicio,
+            mes_fin
+        ))
+        & (precios_planta["Moneda"] == moneda)
+    ].copy()
+
+    if not detalle_compras.empty:
+
+        columnas_detalle = [
+            "Fecha",
+            "OC",
+            "Proveedor",
+            "Cantidad",
+            "Precio_CLP",
+            "USD_CLP",
+            "Precio unitario",
+            "Moneda"
+        ]
+
+        columnas_detalle = [
+            c for c in columnas_detalle
+            if c in detalle_compras.columns
+        ]
+
+        detalle = detalle_compras[
+            columnas_detalle
+        ].copy()
+
+        detalle = detalle.rename(columns={
+            "Fecha": "Fecha de contabilización",
+            "OC": "Orden de compra",
+            "Proveedor": "Código proveedor",
+            "Cantidad": "Cantidad comprada",
+            "Precio_CLP": "Precio unitario CLP",
+            "USD_CLP": "Tipo de cambio",
+            "Precio unitario": "Precio unitario de análisis"
+        })
+
+        detalle = detalle.sort_values(
+            "Fecha de contabilización",
+            ascending=False
         )
 
         st.dataframe(
-            detalle_consumo.rename(columns={
-                "Mes": "Mes",
-                "Cantidad_SAP": "Cantidad neta SAP",
-                "Consumo": "Consumo neto",
-                "Movimientos": "Movimientos SAP"
-            }),
+            detalle,
             use_container_width=True,
             hide_index=True
         )
 
-else:
+    else:
 
-    st.info(
-        "No existen movimientos de consumo para esta materia prima "
-        "en el período seleccionado."
-    )
-
-
-# ============================================================
-# 19. ANÁLISIS DE PRECIOS
-# ============================================================
-
-st.divider()
-
-st.markdown("## 💰 Promedio de precios")
-
-if not precios_material.empty:
-
-    monedas = sorted(
-        precios_material["Moneda"].dropna().unique().tolist()
-    )
-
-    if len(monedas) > 1:
-
-        st.warning(
-            "Se encontraron registros con más de una moneda. "
-            "Se mostrarán los resultados por separado."
+        st.info(
+            "No existen compras registradas para el período seleccionado."
         )
 
-    for moneda in monedas:
-
-        datos_moneda = precios_material[
-            precios_material["Moneda"] == moneda
-        ].copy()
-
-        promedio_precio = datos_moneda[
-            "Precio unitario"
-        ].mean()
-
-        precio_minimo = datos_moneda[
-            "Precio unitario"
-        ].min()
-
-        precio_maximo = datos_moneda[
-            "Precio unitario"
-        ].max()
-
-        unidad_precio = (
-            "USD/unidad"
-            if moneda == "USD"
-            else "CLP/unidad"
-        )
-
-        st.markdown(f"### Promedio en {moneda}")
-
-        c1, c2, c3 = st.columns(3)
-
-        c1.metric(
-            "Precio unitario promedio",
-            f"{formato_numero(promedio_precio)} {moneda}"
-        )
-
-        c2.metric(
-            "Precio mínimo",
-            f"{formato_numero(precio_minimo)} {moneda}"
-        )
-
-        c3.metric(
-            "Precio máximo",
-            f"{formato_numero(precio_maximo)} {moneda}"
-        )
-
-        st.caption(
-            f"Promedio simple de {len(datos_moneda):,} registros "
-            "de compra válidos. Cada compra tiene el mismo peso."
-        )
-
-        datos_moneda["Mes"] = (
-            datos_moneda["Fecha"]
-            .dt.to_period("M")
-            .dt.to_timestamp()
-        )
-
-        promedio_mensual = (
-            datos_moneda
-            .groupby("Mes", as_index=False)
-            .agg(
-                Precio_promedio=("Precio unitario", "mean"),
-                Compras=("Precio unitario", "count")
-            )
-            .sort_values("Mes")
-        )
-
-        fig_precios = px.line(
-            promedio_mensual,
-            x="Mes",
-            y="Precio_promedio",
-            markers=True,
-            labels={
-                "Mes": "Mes",
-                "Precio_promedio": unidad_precio
-            },
-            title=f"Evolución mensual del precio promedio ({moneda})"
-        )
-
-        fig_precios.update_traces(
-            line=dict(color="#078BCE", width=3),
-            marker=dict(size=9)
-        )
-
-        fig_precios.update_layout(
-            height=400,
-            paper_bgcolor="white",
-            plot_bgcolor="white",
-            xaxis_title="Mes",
-            yaxis_title=unidad_precio,
-            xaxis=dict(
-                tickformat="%b %Y",
-                showgrid=False
-            ),
-            yaxis=dict(
-                gridcolor="#E2E8F0"
-            )
-        )
-
-        st.plotly_chart(
-            fig_precios,
-            use_container_width=True
-        )
-
-        with st.expander(f"Ver detalle de compras en {moneda}"):
-
-            columnas = [
-                "Fecha",
-                "OC",
-                "Proveedor",
-                "Cantidad",
-                "Precio_CLP",
-                "USD_CLP",
-                "Precio unitario",
-                "Moneda"
-            ]
-
-            detalle = datos_moneda[
-                [c for c in columnas if c in datos_moneda.columns]
-            ].copy()
-
-            detalle = detalle.rename(columns={
-                "Fecha": "Fecha de contabilización",
-                "OC": "Orden de compra",
-                "Proveedor": "Código proveedor",
-                "Cantidad": "Cantidad comprada",
-                "Precio_CLP": "Precio unitario CLP",
-                "USD_CLP": "Tipo de cambio",
-                "Precio unitario": "Precio unitario de análisis"
-            })
-
-            st.dataframe(
-                detalle.sort_values(
-                    "Fecha de contabilización",
-                    ascending=False
-                ),
-                use_container_width=True,
-                hide_index=True
-            )
-
-    if "USD" in monedas:
+    if moneda == "USD":
 
         st.info(
             "Los precios USD son estimaciones convertidas desde el "
             "importe contable en CLP utilizando el dólar observado "
-            "de la fecha de contabilización, siguiendo el criterio "
-            "de la página Evolución de precios. No representan "
+            "de la fecha de contabilización. No representan "
             "necesariamente el precio original pactado en USD."
         )
 
-else:
-
-    st.info(
-        "No existen compras válidas de esta materia prima "
-        "en el período seleccionado."
-    )
-
 
 # ============================================================
-# 20. PIE DE PÁGINA
+# 23. PIE DE PÁGINA
 # ============================================================
 
 st.divider()
