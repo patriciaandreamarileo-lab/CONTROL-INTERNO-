@@ -1058,54 +1058,25 @@ COLORES_DEGRADADO = {
 
 color_inicio, color_fin = COLORES_DEGRADADO[planta]
 
-st.markdown(
-    f"""
-<div style="
-    background: linear-gradient(
-        110deg,
-        {color_inicio},
-        {color_fin}
-    );
-    padding: 25px 30px;
-    border-radius: 13px;
-    margin-top: 20px;
-    margin-bottom: 25px;
-    min-height: 135px;
-    box-sizing: border-box;
-">
+html_planta = f"""
+<div style="background:linear-gradient(110deg, {color_inicio}, {color_fin}); padding:25px 30px; border-radius:13px; margin-top:20px; margin-bottom:25px; min-height:135px; box-sizing:border-box;">
 
-    <div style="
-        color: white;
-        font-size: 12px;
-        font-weight: 750;
-        letter-spacing: 1.5px;
-        margin-bottom: 15px;
-    ">
-        ANÁLISIS DE {vista.upper()}
-    </div>
+<div style="color:#FFFFFF; font-size:12px; font-weight:750; letter-spacing:1.5px; margin-bottom:15px;">
+ANÁLISIS DE {vista.upper()}
+</div>
 
-    <h2 style="
-        color: white;
-        font-size: 28px;
-        font-weight: 750;
-        margin: 0 0 12px 0;
-    ">
-        {planta.upper()}
-    </h2>
+<h2 style="color:#FFFFFF; font-size:28px; font-weight:750; margin:0 0 12px 0;">
+{planta.upper()}
+</h2>
 
-    <p style="
-        color: white;
-        font-size: 14px;
-        margin: 0;
-    ">
-        Centro SAP: {centro}
-    </p>
+<p style="color:#FFFFFF; font-size:14px; margin:0;">
+Centro SAP: {centro}
+</p>
 
 </div>
-    """,
-    unsafe_allow_html=True
-)
+"""
 
+st.html(html_planta)
 # ============================================================
 # 16. FILTRAR INFORMACIÓN DE LA PLANTA
 # ============================================================
