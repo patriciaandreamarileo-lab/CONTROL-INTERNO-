@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -226,113 +225,64 @@ div.stButton > button:hover {
 
 
 # ============================================================
-# 3. FUNCIONES GENERALES
+# 3. DISEÑO
 # ============================================================
 
-def normalizar_codigo(valor):
+st.markdown("""
+<style>
 
-    if pd.isna(valor):
-        return ""
+/* FONDO GENERAL */
 
-    texto = str(valor).strip()
+.stApp {
+    background-color: #FFFFFF;
+}
 
-    if texto.endswith(".0"):
-        texto = texto[:-2]
+.main .block-container {
+    padding-top: 1rem;
+    padding-bottom: 3rem;
+    max-width: 1600px;
+}
 
-    return texto.replace(" ", "")
+h1, h2, h3 {
+    color: #173C5B;
+}
 
+.descripcion {
+    color: #718096;
+    font-size: 15px;
+    margin-bottom: 28px;
+}
 
-def normalizar_texto(valor):
+/* MÉTRICAS */
 
-    if valor is None:
-        return ""
+div[data-testid="stMetric"] {
+    background: white;
+    padding: 18px;
+    border-radius: 10px;
+    border: 1px solid #DCE5EF;
+}
 
-    texto = str(valor).strip().lower()
+/* BOTONES DE PLANTA */
 
-    texto = unicodedata.normalize(
-        "NFKD", texto
-    ).encode(
-        "ASCII", "ignore"
-    ).decode("ASCII")
+div.stButton > button {
+    width: 100%;
+    min-height: 46px;
+    background-color: white;
+    color: #263746;
+    border: 1px solid #D9E0E8;
+    border-radius: 10px;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
 
-    return " ".join(
-        re.sub(r"[^a-z0-9]+", " ", texto).split()
-    )
+div.stButton > button:hover {
+    background-color: #EAF1F7;
+    border-color: #245B7C;
+    color: #173B59;
+}
 
-
-def convertir_numero(valor):
-
-    if pd.isna(valor):
-        return np.nan
-
-    if isinstance(valor, (int, float, np.number)):
-        return float(valor)
-
-    texto = str(valor).strip()
-
-    if texto in ["", "-", "None", "nan"]:
-        return np.nan
-
-    texto = texto.replace(" ", "")
-
-    if "," in texto and "." in texto:
-
-        if texto.rfind(",") > texto.rfind("."):
-            texto = texto.replace(".", "").replace(",", ".")
-        else:
-            texto = texto.replace(",", "")
-
-    elif "," in texto:
-        texto = texto.replace(",", ".")
-
-    try:
-        return float(texto)
-    except ValueError:
-        return np.nan
-
-
-def formato_numero(valor, decimales=2):
-
-    if pd.isna(valor):
-        return "—"
-
-    texto = f"{valor:,.{decimales}f}"
-
-    return (
-        texto.replace(",", "X")
-        .replace(".", ",")
-        .replace("X", ".")
-    )
-
-
-def buscar_columna(df, alternativas):
-
-    columnas = {
-        normalizar_texto(col): col
-        for col in df.columns
-    }
-
-    for alternativa in alternativas:
-
-        clave = normalizar_texto(alternativa)
-
-        if clave in columnas:
-            return columnas[clave]
-
-    return None
-
-
-def limpiar_columnas(df):
-
-    df = df.copy()
-
-    df.columns = [
-        str(c).strip()
-        for c in df.columns
-    ]
-
-    return df
-
+</style>
+""", unsafe_allow_html=True)
 
 # ============================================================
 # 4. CARGA DE ARCHIVOS DESDE GITHUB
