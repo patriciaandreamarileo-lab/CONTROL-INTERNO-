@@ -1122,40 +1122,40 @@ precios_planta = precios[
 
 
 # ============================================================
-# 17. CATÁLOGO DE MATERIAS PRIMAS
+# 17. CATÁLOGO DE MATERIAS PRIMAS SEGÚN ANÁLISIS
 # ============================================================
 
-catalogos = []
+if vista == "Consumo":
 
-for df in [consumo_planta, precios_planta]:
+    catalogo = consumo_planta[
+        ["Material", "Descripcion"]
+    ].copy()
 
-    if not df.empty:
+else:
 
-        catalogo_aux = df[
-            ["Material", "Descripcion"]
-        ].copy()
+    catalogo = precios_planta[
+        ["Material", "Descripcion"]
+    ].copy()
 
-        catalogos.append(catalogo_aux)
 
-if not catalogos:
+if catalogo.empty:
 
     st.warning(
-        f"No existen registros para {planta}."
+        f"No existen materias primas disponibles para el análisis de {planta}."
     )
 
     st.stop()
 
-catalogo = pd.concat(
-    catalogos,
-    ignore_index=True
-)
 
 catalogo["Material"] = (
     catalogo["Material"].apply(normalizar_codigo)
 )
 
 catalogo["Descripcion"] = (
-    catalogo["Descripcion"].fillna("").astype(str).str.strip()
+    catalogo["Descripcion"]
+    .fillna("")
+    .astype(str)
+    .str.strip()
 )
 
 catalogo = (
@@ -1172,8 +1172,6 @@ catalogo["Opcion"] = (
     + " -- "
     + catalogo["Descripcion"]
 )
-
-
 # ============================================================
 # 18. DISTRIBUCIÓN PRINCIPAL: PERÍODO A LA IZQUIERDA Y BÚSQUEDA A LA DERECHA
 # ============================================================
