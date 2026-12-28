@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -82,18 +83,9 @@ URL_DOLAR = "https://mindicador.cl/api/dolar/{anio}"
 # ============================================================
 
 COLORES_PLANTAS = {
-    "Río Loa": {
-        "inicio": "#25834F",
-        "fin": "#173B59"
-    },
-    "Prillex": {
-        "inicio": "#E0B52F",
-        "fin": "#173B59"
-    },
-    "Punta Teatinos": {
-        "inicio": "#2875B9",
-        "fin": "#173B59"
-    }
+    "Río Loa": "#25834F",
+    "Prillex": "#E0B52F",
+    "Punta Teatinos": "#2875B9"
 }
 
 
@@ -122,7 +114,7 @@ h1, h2, h3 {
     color: #173C5B;
 }
 
-/* DESCRIPCIÓN */
+/* DESCRIPCIONES */
 
 .descripcion {
     color: #718096;
@@ -130,7 +122,7 @@ h1, h2, h3 {
     margin-bottom: 25px;
 }
 
-/* TARJETAS DE MÉTRICAS */
+/* MÉTRICAS */
 
 div[data-testid="stMetric"] {
     background: #FFFFFF;
@@ -153,37 +145,33 @@ div.stButton > button {
 }
 
 div.stButton > button:hover {
-    background-color: #EAF1F7;
-    border-color: #245B7C;
+    background-color: #F5F7F9;
+    border-color: #AAB8C5;
     color: #173B59;
 }
 
-/* TARJETAS PRINCIPALES */
+/* TARJETAS PRINCIPALES: CONSUMO Y PRECIOS */
 
 div.st-key-card_consumo button,
 div.st-key-card_precios button {
-    min-height: 150px;
-    border-radius: 14px;
-    border: 1px solid #DCE5EF;
-    background: linear-gradient(
-        120deg,
-        #FFFFFF,
-        #F4F7FA
-    );
+    min-height: 160px;
+    background: #FFFFFF;
     color: #173B59;
+    border: 1px solid #D9E0E8;
+    border-radius: 12px;
     font-size: 23px;
-    font-weight: 750;
-    box-shadow: 0 3px 10px rgba(20, 50, 75, 0.06);
+    font-weight: 700;
+    box-shadow: none;
 }
 
 div.st-key-card_consumo button:hover,
 div.st-key-card_precios button:hover {
-    background: #EDF4F9;
-    border-color: #245A91;
+    background: #F5F7F9;
     color: #173B59;
+    border-color: #AAB8C5;
 }
 
-/* TARJETAS DE PLANTAS: SIN COLORES */
+/* TARJETAS DE PLANTAS: SIN DEGRADADOS NI COLORES */
 
 div.st-key-btn_rio_loa button,
 div.st-key-btn_prillex button,
@@ -337,11 +325,6 @@ def limpiar_columnas(df):
     return df
 
 
-def obtener_nombre_mes(numero):
-
-    return MESES.get(int(numero), "")
-
-
 # ============================================================
 # 5. CARGA DE ARCHIVOS DESDE GITHUB
 # ============================================================
@@ -417,11 +400,6 @@ def obtener_dolar(anios):
         )
 
     resultado = pd.DataFrame(registros)
-
-    resultado["Fecha_TC"] = pd.to_datetime(
-        resultado["Fecha_TC"],
-        errors="coerce"
-    )
 
     return (
         resultado
@@ -646,10 +624,9 @@ def preparar_precios(df, tc):
         & (agrupado["Precio_CLP"] > 0)
     ].copy()
 
-    agrupado["Fecha"] = pd.to_datetime(
-        agrupado["Fecha"],
-        errors="coerce"
-    )
+    agrupado = agrupado.dropna(
+        subset=["Fecha"]
+    ).sort_values("Fecha")
 
     tc = tc.copy()
 
@@ -657,10 +634,6 @@ def preparar_precios(df, tc):
         tc["Fecha_TC"],
         errors="coerce"
     )
-
-    agrupado = agrupado.dropna(
-        subset=["Fecha"]
-    ).sort_values("Fecha")
 
     tc = tc.dropna(
         subset=["Fecha_TC", "USD_CLP"]
@@ -709,9 +682,9 @@ def preparar_precios(df, tc):
 # 9. FUNCIONES DE TABLAS Y PROMEDIOS
 # ============================================================
 
-def construir_tabla_consumo(datos, codigo, descripcion, unidad, anio):
-
-    meses = list(range(1, 13))
+def construir_tabla_consumo(
+    datos, codigo, descripcion, unidad, anio
+):
 
     datos_anio = datos[
         (datos["Material"] == codigo)
@@ -728,11 +701,11 @@ def construir_tabla_consumo(datos, codigo, descripcion, unidad, anio):
 
     valores = {}
 
-    for mes in meses:
+    for mes in ORDEN_MESES:
 
         cantidad = mensual.get(mes, 0)
 
-        # El consumo se presenta positivo.
+        # Se presenta el consumo positivo.
         valores[MESES[mes]] = -cantidad
 
     tabla = pd.DataFrame([valores])
@@ -747,8 +720,6 @@ def construir_tabla_consumo(datos, codigo, descripcion, unidad, anio):
 
 
 def construir_tabla_precios(datos, codigo, anio, moneda):
-
-    meses = list(range(1, 13))
 
     datos_anio = datos[
         (datos["Material"] == codigo)
@@ -765,7 +736,7 @@ def construir_tabla_precios(datos, codigo, anio, moneda):
 
     valores = {}
 
-    for mes in meses:
+    for mes in ORDEN_MESES:
 
         precio = mensual.get(mes)
 
@@ -774,12 +745,12 @@ def construir_tabla_precios(datos, codigo, anio, moneda):
         else:
             valores[MESES[mes]] = formato_numero(precio)
 
-    tabla = pd.DataFrame([valores])
-
-    return tabla
+    return pd.DataFrame([valores])
 
 
-def calcular_periodo_consumo(datos, codigo, unidad, anio, mes_inicio, mes_fin):
+def calcular_periodo_consumo(
+    datos, codigo, unidad, anio, mes_inicio, mes_fin
+):
 
     meses_periodo = list(range(mes_inicio, mes_fin + 1))
 
@@ -797,13 +768,10 @@ def calcular_periodo_consumo(datos, codigo, unidad, anio, mes_inicio, mes_fin):
         .to_dict()
     )
 
-    consumos = []
-
-    for mes in meses_periodo:
-
-        cantidad = mensual.get(mes, 0)
-
-        consumos.append(-cantidad)
+    consumos = [
+        -mensual.get(mes, 0)
+        for mes in meses_periodo
+    ]
 
     total = sum(consumos)
 
@@ -816,7 +784,9 @@ def calcular_periodo_consumo(datos, codigo, unidad, anio, mes_inicio, mes_fin):
     return total, promedio, len(meses_periodo)
 
 
-def calcular_periodo_precios(datos, codigo, anio, mes_inicio, mes_fin, moneda):
+def calcular_periodo_precios(
+    datos, codigo, anio, mes_inicio, mes_fin, moneda
+):
 
     meses_periodo = list(range(mes_inicio, mes_fin + 1))
 
@@ -877,8 +847,8 @@ st.markdown(
 st.markdown(
     """
     <div class="descripcion">
-        Consulta el comportamiento mensual y los promedios históricos
-        de consumo y precios de compra por materia prima.
+        Consulta los promedios históricos de consumo y precios
+        de compra por materia prima y período seleccionado.
     </div>
     """,
     unsafe_allow_html=True
@@ -955,7 +925,7 @@ except Exception as error:
 
 
 # ============================================================
-# 12. SELECCIÓN DE TIPO DE ANÁLISIS
+# 12. PANTALLA PRINCIPAL: CONSUMO Y PRECIOS
 # ============================================================
 
 if "vista_promedios" not in st.session_state:
@@ -969,10 +939,17 @@ if st.session_state["vista_promedios"] is None:
 
     st.markdown("## Selecciona el tipo de análisis")
 
-    st.caption(
-        "Elige si deseas consultar los promedios de consumo "
-        "o los precios de compra."
+    st.markdown(
+        """
+        <p style="color:#718096; font-size:15px;">
+            Selecciona una de las siguientes opciones
+            para comenzar el análisis.
+        </p>
+        """,
+        unsafe_allow_html=True
     )
+
+    st.write("")
 
     col1, col2 = st.columns(2, gap="large")
 
@@ -1067,57 +1044,51 @@ with col3:
 
 planta = st.session_state["planta_promedios"]
 centro = CENTROS[planta]
-colores = COLORES_PLANTAS[planta]
 
 
 # ============================================================
 # 15. ENCABEZADO VISUAL DE PLANTA
 # ============================================================
 
-st.html(f"""
-<div style="
-    background: linear-gradient(
-        110deg,
-        {colores['inicio']},
-        {colores['fin']}
-    );
-    padding: 24px 28px;
-    border-radius: 13px;
-    margin-top: 22px;
-    margin-bottom: 24px;
-    min-height: 135px;
-    box-sizing: border-box;
-">
-
+st.markdown(
+    f"""
     <div style="
-        color: white;
-        font-size: 12px;
-        font-weight: 750;
-        letter-spacing: 1.5px;
-        margin-bottom: 15px;
+        background:#FFFFFF;
+        border:1px solid #D9E0E8;
+        padding:20px 24px;
+        border-radius:12px;
+        margin-top:20px;
+        margin-bottom:22px;
     ">
-        ANÁLISIS DE {vista.upper()}
+        <div style="
+            color:#718096;
+            font-size:12px;
+            font-weight:700;
+            letter-spacing:1px;
+            margin-bottom:10px;
+        ">
+            ANÁLISIS DE {vista.upper()}
+        </div>
+
+        <h2 style="
+            color:#173B59;
+            font-size:25px;
+            margin:0 0 8px 0;
+        ">
+            {planta.upper()}
+        </h2>
+
+        <p style="
+            color:#718096;
+            font-size:14px;
+            margin:0;
+        ">
+            Centro SAP: {centro}
+        </p>
     </div>
-
-    <h2 style="
-        color: white;
-        font-size: 28px;
-        font-weight: 750;
-        margin: 0 0 12px 0;
-    ">
-        {planta.upper()}
-    </h2>
-
-    <p style="
-        color: white;
-        font-size: 14px;
-        margin: 0;
-    ">
-        Centro SAP: {centro}
-    </p>
-
-</div>
-""")
+    """,
+    unsafe_allow_html=True
+)
 
 
 # ============================================================
@@ -1235,7 +1206,6 @@ seleccion = st.selectbox(
 codigo = seleccion.split(" -- ", 1)[0]
 descripcion = seleccion.split(" -- ", 1)[1]
 
-
 st.divider()
 
 st.markdown(
@@ -1248,7 +1218,7 @@ st.caption(
 
 
 # ============================================================
-# 19. FILTRO DE AÑO
+# 19. FILTRO DE DATOS DE LA MATERIA PRIMA
 # ============================================================
 
 if vista == "Consumo":
@@ -1401,12 +1371,6 @@ if vista == "Consumo":
         descripcion,
         unidad,
         int(anio)
-    )
-
-    tabla_consumo = tabla_consumo.rename(
-        columns={
-            "Materia prima": "Materia prima"
-        }
     )
 
     st.dataframe(
