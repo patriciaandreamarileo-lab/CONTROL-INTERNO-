@@ -1047,49 +1047,64 @@ centro = CENTROS[planta]
 
 
 # ============================================================
-# 15. ENCABEZADO VISUAL DE PLANTA
+# 15. ENCABEZADO VISUAL DE PLANTA CON DEGRADADO
 # ============================================================
+
+COLORES_DEGRADADO = {
+    "Río Loa": ("#25834F", "#173B59"),
+    "Prillex": ("#E0B52F", "#173B59"),
+    "Punta Teatinos": ("#2875B9", "#173B59")
+}
+
+color_inicio, color_fin = COLORES_DEGRADADO[planta]
 
 st.markdown(
     f"""
+<div style="
+    background: linear-gradient(
+        110deg,
+        {color_inicio},
+        {color_fin}
+    );
+    padding: 25px 30px;
+    border-radius: 13px;
+    margin-top: 20px;
+    margin-bottom: 25px;
+    min-height: 135px;
+    box-sizing: border-box;
+">
+
     <div style="
-        background:#FFFFFF;
-        border:1px solid #D9E0E8;
-        padding:20px 24px;
-        border-radius:12px;
-        margin-top:20px;
-        margin-bottom:22px;
+        color: white;
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: 1.5px;
+        margin-bottom: 15px;
     ">
-        <div style="
-            color:#718096;
-            font-size:12px;
-            font-weight:700;
-            letter-spacing:1px;
-            margin-bottom:10px;
-        ">
-            ANÁLISIS DE {vista.upper()}
-        </div>
-
-        <h2 style="
-            color:#173B59;
-            font-size:25px;
-            margin:0 0 8px 0;
-        ">
-            {planta.upper()}
-        </h2>
-
-        <p style="
-            color:#718096;
-            font-size:14px;
-            margin:0;
-        ">
-            Centro SAP: {centro}
-        </p>
+        ANÁLISIS DE {vista.upper()}
     </div>
+
+    <h2 style="
+        color: white;
+        font-size: 28px;
+        font-weight: 750;
+        margin: 0 0 12px 0;
+    ">
+        {planta.upper()}
+    </h2>
+
+    <p style="
+        color: white;
+        font-size: 14px;
+        margin: 0;
+    ">
+        Centro SAP: {centro}
+    </p>
+
+</div>
     """,
     unsafe_allow_html=True
 )
-
 
 # ============================================================
 # 16. FILTRAR INFORMACIÓN DE LA PLANTA
