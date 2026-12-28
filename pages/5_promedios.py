@@ -183,46 +183,26 @@ div.st-key-card_precios button:hover {
     color: #173B59;
 }
 
-/* TARJETAS DE PLANTAS */
+/* TARJETAS DE PLANTAS: SIN COLORES */
 
-div.st-key-btn_rio_loa button {
-    background: linear-gradient(
-        110deg,
-        #25834F,
-        #173B59
-    );
-    color: white;
-    border: none;
-    min-height: 75px;
-}
-
-div.st-key-btn_prillex button {
-    background: linear-gradient(
-        110deg,
-        #E0B52F,
-        #173B59
-    );
-    color: white;
-    border: none;
-    min-height: 75px;
-}
-
+div.st-key-btn_rio_loa button,
+div.st-key-btn_prillex button,
 div.st-key-btn_punta_teatinos button {
-    background: linear-gradient(
-        110deg,
-        #2875B9,
-        #173B59
-    );
-    color: white;
-    border: none;
+    background: #FFFFFF;
+    color: #173B59;
+    border: 1px solid #D9E0E8;
     min-height: 75px;
+    border-radius: 10px;
+    font-weight: 700;
+    box-shadow: none;
 }
 
 div.st-key-btn_rio_loa button:hover,
 div.st-key-btn_prillex button:hover,
 div.st-key-btn_punta_teatinos button:hover {
-    filter: brightness(1.08);
-    color: white;
+    background: #F5F7F9;
+    color: #173B59;
+    border-color: #AAB8C5;
 }
 
 /* TABLAS */
