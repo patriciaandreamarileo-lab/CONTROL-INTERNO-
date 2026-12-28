@@ -170,7 +170,7 @@ div.st-key-card_precios button:hover {
     border-color: #AAB8C5;
 }
 
-/* TARJETAS DE PLANTAS: SIN DEGRADADOS NI COLORES */
+/* TARJETAS DE PLANTAS */
 
 div.st-key-btn_rio_loa button,
 div.st-key-btn_prillex button,
@@ -440,6 +440,7 @@ def obtener_dolar(anios):
         .reset_index(drop=True)
     )
 
+
 # ============================================================
 # 7. PROCESAR CONSUMO SAP
 # ============================================================
@@ -487,7 +488,7 @@ def preparar_consumo(df):
     resultado["Movimiento"] = (
         df[columnas["Movimiento"]]
         .astype(str)
-        .str.replace(r"\.0$", "", regex=True)
+        .str.replace(r"\\.0$", "", regex=True)
         .str.strip()
     )
 
@@ -527,7 +528,6 @@ def preparar_consumo(df):
     resultado["Numero mes"] = resultado["Fecha"].dt.month
 
     return resultado
-
 
 # ============================================================
 # 8. PROCESAR PRECIOS SAP
@@ -1175,147 +1175,129 @@ catalogo["Opcion"] = (
 
 
 # ============================================================
-# 18. BUSCADOR DE MATERIA PRIMA
+# 18. DISTRIBUCIÓN PRINCIPAL: PERÍODO A LA IZQUIERDA Y BÚSQUEDA A LA DERECHA
 # ============================================================
 
-st.markdown("### Buscar materia prima")
+col_periodo, col_material = st.columns([1.0, 1.25], gap="large")
 
-busqueda = st.text_input(
-    "Código SAP o descripción",
-    placeholder="Ejemplo: 50002390 o nitrato de amonio",
-    key=f"busqueda_{vista}_{centro}"
-)
 
-catalogo_filtrado = catalogo.copy()
+# ------------------------------------------------------------
+# PERÍODO DE ANÁLISIS
+# ------------------------------------------------------------
 
-if busqueda.strip():
+with col_periodo:
 
-    termino = normalizar_texto(busqueda)
+    st.markdown("### Período de análisis")
+    st.markdown("**Año**")
 
-    mascara = (
-        catalogo_filtrado["Material"]
-        .apply(normalizar_texto)
-        .str.contains(termino, na=False)
-        |
-        catalogo_filtrado["Descripcion"]
-        .apply(normalizar_texto)
-        .str.contains(termino, na=False)
+    col_anio1, col_anio2 = st.columns(2)
+
+    with col_anio1:
+        seleccionar_2026 = st.checkbox(
+            "2026",
+            value=True,
+            key=f"anio_2026_{vista}_{centro}"
+        )
+
+    with col_anio2:
+        seleccionar_2027 = st.checkbox(
+            "2027",
+            value=False,
+            key=f"anio_2027_{vista}_{centro}"
+        )
+
+    anios_seleccionados = []
+
+    if seleccionar_2026:
+        anios_seleccionados.append(2026)
+
+    if seleccionar_2027:
+        anios_seleccionados.append(2027)
+
+    if not anios_seleccionados:
+        st.warning("Debes seleccionar al menos un año.")
+        st.stop()
+
+    st.markdown("**Meses**")
+    st.caption("Puedes seleccionar uno o varios meses.")
+
+    meses_seleccionados = []
+
+    for fila in range(3):
+
+        columnas_meses = st.columns(4)
+
+        for posicion in range(4):
+
+            numero_mes = fila * 4 + posicion + 1
+
+            with columnas_meses[posicion]:
+
+                seleccionado = st.checkbox(
+                    MESES[numero_mes],
+                    value=(numero_mes in [1, 2, 3]),
+                    key=f"mes_{numero_mes}_{vista}_{centro}"
+                )
+
+                if seleccionado:
+                    meses_seleccionados.append(numero_mes)
+
+    meses_seleccionados.sort()
+
+    if not meses_seleccionados:
+        st.warning("Debes seleccionar al menos un mes.")
+        st.stop()
+
+
+# ------------------------------------------------------------
+# BUSCADOR Y SELECCIÓN DE MATERIA PRIMA
+# ------------------------------------------------------------
+
+with col_material:
+
+    st.markdown("### Buscar materia prima")
+
+    busqueda = st.text_input(
+        "Buscar por código o material",
+        placeholder="Ejemplo: 50002390 o nitrato de amonio",
+        key=f"busqueda_{vista}_{centro}"
     )
 
-    catalogo_filtrado = catalogo_filtrado[
-        mascara
-    ]
+    catalogo_filtrado = catalogo.copy()
 
-if catalogo_filtrado.empty:
+    if busqueda.strip():
 
-    st.warning(
-        "No se encontraron materias primas con esa búsqueda."
+        termino = normalizar_texto(busqueda)
+
+        mascara = (
+            catalogo_filtrado["Material"]
+            .apply(normalizar_texto)
+            .str.contains(termino, na=False)
+            |
+            catalogo_filtrado["Descripcion"]
+            .apply(normalizar_texto)
+            .str.contains(termino, na=False)
+        )
+
+        catalogo_filtrado = catalogo_filtrado[mascara]
+
+    if catalogo_filtrado.empty:
+        st.warning("No se encontraron materias primas con esa búsqueda.")
+        st.stop()
+
+    seleccion = st.selectbox(
+        "Código - material elegido",
+        catalogo_filtrado["Opcion"].tolist(),
+        key=f"material_{vista}_{centro}"
     )
 
-    st.stop()
-
-seleccion = st.selectbox(
-    "Seleccionar materia prima",
-    catalogo_filtrado["Opcion"].tolist(),
-    key=f"material_{vista}_{centro}"
-)
-
-codigo = seleccion.split(" -- ", 1)[0]
-descripcion = seleccion.split(" -- ", 1)[1]
+    codigo = seleccion.split(" -- ", 1)[0]
+    descripcion = seleccion.split(" -- ", 1)[1]
 
 
-# ============================================================
-# 19. SELECCIÓN DE AÑOS Y MESES
-# ============================================================
-
-st.divider()
-st.markdown("## Período de análisis")
-
-st.markdown("### Seleccionar año")
-
-col_anio1, col_anio2 = st.columns(2)
-
-with col_anio1:
-    seleccionar_2026 = st.checkbox(
-        "2026",
-        value=True,
-        key=f"anio_2026_{vista}_{centro}_{codigo}"
-    )
-
-with col_anio2:
-    seleccionar_2027 = st.checkbox(
-        "2027",
-        value=False,
-        key=f"anio_2027_{vista}_{centro}_{codigo}"
-    )
-
-anios_seleccionados = []
-
-if seleccionar_2026:
-    anios_seleccionados.append(2026)
-
-if seleccionar_2027:
-    anios_seleccionados.append(2027)
-
-if not anios_seleccionados:
-    st.warning("Debes seleccionar al menos un año.")
-    st.stop()
-
-
-st.markdown("### Seleccionar meses")
-
-st.caption(
-    "Marca uno o varios meses para consultar sus valores "
-    "y comparar los mismos meses entre años."
-)
-
-meses_seleccionados = []
-
-for fila in range(2):
-
-    columnas_meses = st.columns(6)
-
-    for posicion in range(6):
-
-        numero_mes = fila * 6 + posicion + 1
-
-        with columnas_meses[posicion]:
-
-            seleccionado = st.checkbox(
-                MESES[numero_mes],
-                value=True,
-                key=f"mes_{numero_mes}_{vista}_{centro}_{codigo}"
-            )
-
-            if seleccionado:
-                meses_seleccionados.append(numero_mes)
-
-meses_seleccionados.sort()
-
-if not meses_seleccionados:
-    st.warning("Debes seleccionar al menos un mes.")
-    st.stop()
-
-
-nombres_meses = [
-    MESES[m] for m in meses_seleccionados
-]
-
-
-st.divider()
-
-st.markdown(
-    f"### {codigo} | {descripcion}"
-)
-
-st.caption(
-    f"Planta: {planta} | Centro SAP: {centro}"
-)
-
-
-# ============================================================
-# 20. FILTRO DE DATOS DE LA MATERIA PRIMA
-# ============================================================
+# ------------------------------------------------------------
+# FILTRO DE DATOS DE LA MATERIA PRIMA
+# ------------------------------------------------------------
 
 if vista == "Consumo":
 
@@ -1335,11 +1317,14 @@ if vista == "Consumo":
         unidades = ["Sin unidad"]
 
     if len(unidades) > 1:
-        unidad = st.selectbox(
-            "Unidad de medida",
-            unidades,
-            key=f"unidad_{centro}_{codigo}"
-        )
+
+        with col_material:
+            unidad = st.selectbox(
+                "Unidad de medida",
+                unidades,
+                key=f"unidad_{centro}_{codigo}"
+            )
+
     else:
         unidad = unidades[0]
 
@@ -1365,11 +1350,90 @@ else:
         st.warning("No fue posible identificar la moneda de los precios.")
         st.stop()
 
-    moneda = st.selectbox(
-        "Moneda de análisis",
-        monedas_disponibles,
-        key=f"moneda_{centro}_{codigo}"
-    )
+    with col_material:
+        moneda = st.selectbox(
+            "Moneda de análisis",
+            monedas_disponibles,
+            key=f"moneda_{centro}_{codigo}"
+        )
+
+
+# ------------------------------------------------------------
+# ENCABEZADO DE MATERIA PRIMA Y TARJETA DE PROMEDIO
+# ------------------------------------------------------------
+
+with col_material:
+
+    st.markdown(f"**{codigo} - {descripcion}**")
+    st.caption(f"Planta: {planta} | Centro SAP: {centro}")
+
+    st.markdown("### Promedio")
+
+    if vista == "Consumo":
+
+        for anio in anios_seleccionados:
+
+            datos_anio_promedio = datos_material[
+                (datos_material["Año"] == anio)
+                & datos_material["Numero mes"].isin(meses_seleccionados)
+            ]
+
+            mensual_promedio = (
+                datos_anio_promedio.groupby("Numero mes")["Cantidad SAP"]
+                .sum().to_dict()
+            )
+
+            consumos_promedio = [
+                -mensual_promedio.get(mes, 0)
+                for mes in meses_seleccionados
+            ]
+
+            promedio = sum(consumos_promedio) / len(meses_seleccionados)
+
+            periodo_texto = ", ".join(
+                MESES[m] for m in meses_seleccionados
+            )
+
+            st.metric(
+                f"Promedio mensual {anio}",
+                f"{formato_numero(promedio)} {unidad}",
+                help=f"Promedio de {periodo_texto} de {anio}."
+            )
+
+    else:
+
+        for anio in anios_seleccionados:
+
+            datos_anio_promedio = datos_material[
+                (datos_material["Año"] == anio)
+                & (datos_material["Moneda"] == moneda)
+                & datos_material["Numero mes"].isin(meses_seleccionados)
+            ]
+
+            mensual_promedio = (
+                datos_anio_promedio.groupby("Numero mes")["Precio unitario"]
+                .mean().to_dict()
+            )
+
+            precios_promedio = [
+                mensual_promedio[m]
+                for m in meses_seleccionados
+                if m in mensual_promedio and pd.notna(mensual_promedio[m])
+            ]
+
+            promedio = (
+                float(np.mean(precios_promedio))
+                if precios_promedio else np.nan
+            )
+
+            st.metric(
+                f"Precio promedio {anio}",
+                f"{formato_numero(promedio)} {moneda}"
+            )
+
+
+st.divider()
+st.markdown(f"### {codigo} | {descripcion}")
 
 
 # ============================================================
@@ -1402,13 +1466,10 @@ if vista == "Consumo":
             .to_dict()
         )
 
-        consumos = []
-
         for mes in meses_seleccionados:
 
             # El consumo se presenta positivo.
             valor = -mensual.get(mes, 0)
-            consumos.append(valor)
 
             fila[MESES[mes]] = formato_numero(valor)
 
@@ -1494,58 +1555,6 @@ if vista == "Consumo":
         "Los meses sin movimientos SAP se consideran como cero. "
         "La diferencia corresponde al segundo año seleccionado "
         "menos el primero."
-    )
-
-    # --------------------------------------------------------
-    # RESUMEN DE CONSUMO POR AÑO
-    # --------------------------------------------------------
-
-    st.divider()
-    st.markdown("## Promedio de consumo del período")
-
-    columnas_metricas = st.columns(len(anios_seleccionados))
-
-    for i, anio in enumerate(anios_seleccionados):
-
-        datos_anio = datos_material[
-            (datos_material["Año"] == anio)
-            & (
-                datos_material["Numero mes"].isin(
-                    meses_seleccionados
-                )
-            )
-        ]
-
-        mensual = (
-            datos_anio.groupby("Numero mes")["Cantidad SAP"]
-            .sum().to_dict()
-        )
-
-        consumos = [
-            -mensual.get(mes, 0)
-            for mes in meses_seleccionados
-        ]
-
-        total = sum(consumos)
-        promedio = total / len(meses_seleccionados)
-
-        with columnas_metricas[i]:
-
-            st.markdown(f"### {anio}")
-
-            st.metric(
-                "Consumo total",
-                f"{formato_numero(total)} {unidad}"
-            )
-
-            st.metric(
-                "Promedio mensual",
-                f"{formato_numero(promedio)} {unidad}"
-            )
-
-    st.caption(
-        "El promedio considera todos los meses seleccionados, "
-        "incluyendo aquellos sin movimientos."
     )
 
 # ============================================================
@@ -1814,3 +1823,4 @@ st.divider()
 st.caption(
     "ENAEX CHILE | ANÁLISIS DE PROMEDIOS DE MATERIAS PRIMAS"
 )
+
