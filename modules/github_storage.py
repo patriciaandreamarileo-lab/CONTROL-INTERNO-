@@ -9,7 +9,6 @@ from urllib.parse import quote
 # =====================================================
 
 def get_github_config():
-
     try:
         token = st.secrets["GITHUB_TOKEN"]
         repo = st.secrets["GITHUB_REPO"]
@@ -27,7 +26,6 @@ def get_github_config():
         )
 
     except Exception as e:
-
         raise RuntimeError(
             f"No se pudo leer la configuración de GitHub: {e}"
         )
@@ -38,10 +36,9 @@ def get_github_config():
 # =====================================================
 
 def github_headers(raw=False):
-
     token, _, _ = get_github_config()
 
-    headers = {
+    return {
         "Authorization": f"Bearer {token}",
         "Accept": (
             "application/vnd.github.raw"
@@ -51,15 +48,12 @@ def github_headers(raw=False):
         "X-GitHub-Api-Version": "2022-11-28"
     }
 
-    return headers
-
 
 # =====================================================
 # 3. CONSTRUIR URL
 # =====================================================
 
 def github_api_url(path=""):
-
     _, repo, _ = get_github_config()
 
     encoded_path = quote(
@@ -83,7 +77,6 @@ def github_api_url(path=""):
 # =====================================================
 
 def github_check_connection():
-
     _, repo, branch = get_github_config()
 
     base_url = f"https://api.github.com/repos/{repo}"
@@ -95,7 +88,6 @@ def github_check_connection():
     )
 
     if response.status_code != 200:
-
         raise RuntimeError(
             f"No se pudo acceder al repositorio. "
             f"Código {response.status_code}: {response.text}"
@@ -115,7 +107,6 @@ def github_check_connection():
     )
 
     if response_branch.status_code != 200:
-
         raise RuntimeError(
             f"No se encontró la rama '{branch}'. "
             f"Comprueba GITHUB_BRANCH. "
@@ -138,41 +129,23 @@ def github_upload_file(
     file_content,
     commit_message
 ):
-    """
-    Sube un archivo a GitHub.
+    """Crea o reemplaza un archivo en GitHub."""
 
-    Si existe, lo reemplaza.
-    Si no existe, lo crea.
-
-    GitHub genera automáticamente las carpetas
-    intermedias de la ruta.
-    """
-
-    _, repo, branch = get_github_config()
+    _, _, branch = get_github_config()
 
     if not isinstance(file_content, bytes):
-
         file_content = bytes(file_content)
 
     if not file_content:
-
-        raise ValueError(
-            "El archivo está vacío."
-        )
+        raise ValueError("El archivo está vacío.")
 
     path = str(file_path).strip("/")
 
     if not path:
-
-        raise ValueError(
-            "La ruta del archivo está vacía."
-        )
+        raise ValueError("La ruta del archivo está vacía.")
 
     url = github_api_url(path)
-
     headers = github_headers()
-
-    # Comprobar si el archivo ya existe.
 
     response = requests.get(
         url,
@@ -184,21 +157,13 @@ def github_upload_file(
     sha = None
 
     if response.status_code == 200:
-
         sha = response.json().get("sha")
 
-    elif response.status_code == 404:
-
-        sha = None
-
-    else:
-
+    elif response.status_code != 404:
         raise RuntimeError(
             f"Error consultando el archivo en GitHub. "
             f"Código {response.status_code}: {response.text}"
         )
-
-    # Codificar archivo.
 
     encoded_content = base64.b64encode(
         file_content
@@ -211,10 +176,7 @@ def github_upload_file(
     }
 
     if sha:
-
         payload["sha"] = sha
-
-    # Crear o actualizar archivo.
 
     response = requests.put(
         url,
@@ -224,7 +186,6 @@ def github_upload_file(
     )
 
     if response.status_code not in (200, 201):
-
         raise RuntimeError(
             f"GitHub rechazó la carga. "
             f"Código {response.status_code}: {response.text}"
@@ -232,10 +193,11 @@ def github_upload_file(
 
     resultado = response.json()
 
-    # Verificación posterior a la carga.
+    nuevo_sha = resultado.get(
+        "content", {}
+    ).get("sha")
 
-    if not resultado.get("content", {}).get("sha"):
-
+    if not nuevo_sha:
         raise RuntimeError(
             "GitHub respondió, pero no devolvió el SHA del archivo."
         )
@@ -248,19 +210,12 @@ def github_upload_file(
     )
 
     if verificacion.status_code != 200:
-
         raise RuntimeError(
             "El archivo se envió, pero no se pudo verificar "
             "su existencia en GitHub."
         )
 
-    datos_verificacion = verificacion.json()
-
-    if (
-        datos_verificacion.get("sha")
-        != resultado["content"]["sha"]
-    ):
-
+    if verificacion.json().get("sha") != nuevo_sha:
         raise RuntimeError(
             "La verificación SHA no coincide. "
             "No se puede confirmar la actualización."
@@ -274,7 +229,6 @@ def github_upload_file(
 # =====================================================
 
 def github_download_file(file_path):
-
     _, _, branch = get_github_config()
 
     response = requests.get(
@@ -288,7 +242,6 @@ def github_download_file(file_path):
         return None
 
     if response.status_code != 200:
-
         raise RuntimeError(
             f"Error descargando archivo de GitHub. "
             f"Código {response.status_code}: {response.text}"
@@ -302,7 +255,6 @@ def github_download_file(file_path):
 # =====================================================
 
 def github_file_exists(file_path):
-
     _, _, branch = get_github_config()
 
     response = requests.get(
@@ -316,7 +268,6 @@ def github_file_exists(file_path):
         return False
 
     if response.status_code != 200:
-
         raise RuntimeError(
             f"Error comprobando archivo: {response.text}"
         )
@@ -329,7 +280,6 @@ def github_file_exists(file_path):
 # =====================================================
 
 def github_file_info(file_path):
-
     _, _, branch = get_github_config()
 
     response = requests.get(
@@ -343,7 +293,6 @@ def github_file_info(file_path):
         return None
 
     if response.status_code != 200:
-
         raise RuntimeError(
             f"Error consultando información: {response.text}"
         )
@@ -357,3 +306,16 @@ def github_file_info(file_path):
         "size": datos.get("size"),
         "html_url": datos.get("html_url")
     }
+
+
+# =====================================================
+# 9. ALIAS DE COMPATIBILIDAD
+# =====================================================
+
+def descargar_archivo_github(file_path):
+    """
+    Mantiene compatibilidad con páginas que utilizan
+    el nombre descargar_archivo_github.
+    """
+    return github_download_file(file_path)
+    
